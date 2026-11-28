@@ -18,7 +18,7 @@ This template provides an end-to-end observability architecture covering the thr
                +---+------------+------------+---+
                    |            |            |
        Trace Context (W3C)      |         Metrics
-       (trace_id, span_id)      |      (/metrics)
+       (trace_id, span_id)      |      (/api/metrics)
                    |            |            |
                    v            v            v
           +------------+   +---------+  +------------+
@@ -104,7 +104,7 @@ When tracing is active, the access logging middleware automatically extracts the
   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
   "span_id": "00f067aa0ba902b7",
   "method": "GET",
-  "path": "/api/v1/health/live",
+  "path": "/api/health/live",
   "status": 200,
   "latency_ms": 1,
   "client_ip": "127.0.0.1"
@@ -117,7 +117,7 @@ Response header `X-Trace-ID` is returned to clients for end-to-end request traci
 
 ## 4. Prometheus Metrics
 
-When `METRICS_ENABLED=true`, Prometheus metrics are exposed at `GET /metrics`.
+When `METRICS_ENABLED=true`, Prometheus metrics are exposed at `GET /api/metrics`.
 
 ### Core HTTP RED Metrics
 | Metric | Type | Labels | Description |
@@ -125,7 +125,7 @@ When `METRICS_ENABLED=true`, Prometheus metrics are exposed at `GET /metrics`.
 | `http_requests_total` | Counter | `method`, `route`, `status` | Total HTTP requests handled |
 | `http_request_duration_seconds` | Histogram | `method`, `route`, `status` | Request latency in seconds |
 
-> **Cardinality & DoS Protection**: To prevent memory exhaustion attacks, metric labels are strictly bounded. The `route` label uses matched Gin route templates (e.g. `/api/v1/users/:id`), falling back to `UNMATCHED` for unrouted paths. HTTP methods are normalized against a bounded allowlist (`GET`, `POST`, `PUT`, `DELETE`, etc.), with unrecognized methods collapsed to `UNKNOWN`.
+> **Cardinality & DoS Protection**: To prevent memory exhaustion attacks, metric labels are strictly bounded. The `route` label uses matched Gin route templates (e.g. `/api/users/:id`), falling back to `UNMATCHED` for unrouted paths. HTTP methods are normalized against a bounded allowlist (`GET`, `POST`, `PUT`, `DELETE`, etc.), with unrecognized methods collapsed to `UNKNOWN`.
 
 In addition, standard Go runtime metrics (`go_goroutines`, `go_memstats_heap_alloc_bytes`) and process metrics (`process_cpu_seconds_total`, `process_resident_memory_bytes`) are automatically exported.
 

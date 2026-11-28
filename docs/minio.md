@@ -10,7 +10,7 @@ MinIO is implemented as an **optional** infrastructure capability. The applicati
 By default, `MINIO_ENABLED` is `false`. When disabled:
 - No MinIO client is created or initialized.
 - Zero network calls to MinIO/S3 are made on startup.
-- MinIO does NOT participate in or affect `/api/v1/health/ready`.
+- MinIO does NOT participate in or affect `/api/health/ready`.
 - Unused MinIO settings are ignored.
 
 ### Enabling MinIO
@@ -58,7 +58,7 @@ When enabled:
 - Configuration is strictly validated at application startup.
 - The client verifies connectivity and bucket accessibility.
 - If `MINIO_AUTO_CREATE_BUCKET=true` and the bucket does not exist, it is created automatically.
-- MinIO health is automatically included in `/api/v1/health/ready`.
+- MinIO health is automatically included in `/api/health/ready`.
 
 ---
 
@@ -66,8 +66,8 @@ When enabled:
 
 | Endpoint | When MinIO is Disabled | When MinIO is Enabled & Reachable | When MinIO is Enabled & Unreachable |
 |---|---|---|---|
-| **`/api/v1/health/live`** | `200 OK` | `200 OK` | `200 OK` (liveness never fails due to MinIO) |
-| **`/api/v1/health/ready`** | `200 OK` (ignores MinIO) | `200 OK` (`"minio": "ready"`) | `503 Service Unavailable` (`"minio": "unavailable"`) |
+| **`/api/health/live`** | `200 OK` | `200 OK` | `200 OK` (liveness never fails due to MinIO) |
+| **`/api/health/ready`** | `200 OK` (ignores MinIO) | `200 OK` (`"minio": "ready"`) | `503 Service Unavailable` (`"minio": "unavailable"`) |
 
 ### Sanitized Health Responses
 Readiness check failures sanitize all error messages. Access keys, secret keys, and internal credentials are never exposed in JSON responses.

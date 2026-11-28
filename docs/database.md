@@ -7,7 +7,7 @@ PostgreSQL integration uses [`pgx/v5`](https://github.com/jackc/pgx) (`pgxpool`)
 PostgreSQL is optional by default (`DATABASE_ENABLED=false`). When `DATABASE_ENABLED=true`:
 - `DATABASE_URL` must be a valid `postgres://` or `postgresql://` connection URI.
 - The server initializes a `pgxpool.Pool` at startup, verifies connectivity via a bounded ping (`DATABASE_CONNECT_TIMEOUT`), and closes the pool during graceful shutdown.
-- `GET /api/v1/health/ready` checks database connectivity and returns `503 Service Unavailable` if PostgreSQL is unreachable.
+- `GET /api/health/ready` checks database connectivity and returns `503 Service Unavailable` if PostgreSQL is unreachable.
 
 ## Local Development with Docker Compose
 

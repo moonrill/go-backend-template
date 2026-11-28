@@ -100,17 +100,17 @@ func New(cfg config.Config, logger *slog.Logger, deps ...Dependencies) (*http.Se
 		})
 	}
 
-	apiV1 := router.Group("/api/v1")
+	api := router.Group("/api")
 
 	health := observability.NewHealthHandler(readinessChecks...)
-	apiV1.GET("/health/live", health.Live)
-	apiV1.GET("/health/ready", health.Ready)
+	api.GET("/health/live", health.Live)
+	api.GET("/health/ready", health.Ready)
 
 	if cfg.Database.Enabled && dep.DB != nil {
 		usersRepo := users.NewRepository(dep.DB)
 		usersService := users.NewService(usersRepo)
 		usersHandler := users.NewHandler(usersService, logger)
-		usersHandler.RegisterRoutes(apiV1)
+		usersHandler.RegisterRoutes(api)
 	}
 
 	if cfg.MetricsEnabled {
@@ -118,13 +118,13 @@ func New(cfg config.Config, logger *slog.Logger, deps ...Dependencies) (*http.Se
 		if err != nil {
 			return nil, err
 		}
-		router.GET("/metrics", gin.WrapH(metricsHandler))
+		router.GET("/api/metrics", gin.WrapH(metricsHandler))
 	}
 
-	router.GET("/swagger", func(c *gin.Context) {
-		c.Redirect(http.StatusMovedPermanently, "/swagger/index.html")
+	router.GET("/api/swagger", func(c *gin.Context) {
+		c.Redirect(http.StatusMovedPermanently, "/api/swagger/index.html")
 	})
-	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	router.GET("/api/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	return &http.Server{
 		Addr:              ":" + cfg.Port,

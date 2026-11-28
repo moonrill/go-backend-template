@@ -13,7 +13,7 @@ The application reads environment variables and automatically loads a local `.en
 | `APP_SHUTDOWN_TIMEOUT` | `15s` | Graceful shutdown deadline (positive duration) |
 | `APP_TRUSTED_PROXIES` | *(empty)* | Comma-separated trusted proxy IPs or CIDRs; when empty, forwarded IP headers are ignored |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
-| `METRICS_ENABLED` | `true` | Exposes `/metrics` (`true` or `false`) |
+| `METRICS_ENABLED` | `true` | Exposes `/api/metrics` (`true` or `false`) |
 | `DATABASE_ENABLED` | `false` | Enables PostgreSQL connection pool and readiness check |
 | `DATABASE_URL` | *(empty)* | PostgreSQL connection URI (`postgres://...`); required when `DATABASE_ENABLED=true` |
 | `DATABASE_MAX_CONNS` | `10` | Maximum connections in the pool (`>= 1`) |

@@ -10,7 +10,7 @@ Redis is implemented as an **optional** infrastructure capability. The applicati
 By default, `REDIS_ENABLED` is `false`. When disabled:
 - No Redis client is created or initialized.
 - Zero network calls to Redis are made on startup.
-- Redis does NOT participate in or affect `/api/v1/health/ready`.
+- Redis does NOT participate in or affect `/api/health/ready`.
 - Unused Redis settings are ignored.
 
 ### Enabling Redis
@@ -48,7 +48,7 @@ The `REDIS_URL` must match the network environment where the application binary/
 When enabled:
 - Configuration is strictly validated at application startup.
 - The client connection pool is verified via an initial `PING`.
-- Redis health is automatically included in `/api/v1/health/ready`.
+- Redis health is automatically included in `/api/health/ready`.
 - The client connection pool is gracefully closed during application shutdown.
 
 ---
@@ -57,8 +57,8 @@ When enabled:
 
 | Endpoint | When Redis is Disabled | When Redis is Enabled & Reachable | When Redis is Enabled & Unreachable |
 |---|---|---|---|
-| **`/api/v1/health/live`** | `200 OK` | `200 OK` | `200 OK` (liveness never fails due to Redis) |
-| **`/api/v1/health/ready`** | `200 OK` (ignores Redis) | `200 OK` (`"redis": "ready"`) | `503 Service Unavailable` (`"redis": "unavailable"`) |
+| **`/api/health/live`** | `200 OK` | `200 OK` | `200 OK` (liveness never fails due to Redis) |
+| **`/api/health/ready`** | `200 OK` (ignores Redis) | `200 OK` (`"redis": "ready"`) | `503 Service Unavailable` (`"redis": "unavailable"`) |
 
 ### Sanitized Health Responses
 Readiness check failures sanitize all error messages. Connection strings, hostnames, ports, and credentials are never exposed in JSON responses.

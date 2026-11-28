@@ -4,13 +4,13 @@ info:
   version: 1.0.0
   description: |
     Reusable Go REST API starter built with Gin, PostgreSQL (`pgx/v5`), and `sqlc`.
-    Note: `/api/v1/users` endpoints are registered when `DATABASE_ENABLED=true`.
+    Note: `/api/users` endpoints are registered when `DATABASE_ENABLED=true`.
 servers:
   - url: http://localhost:8080
     description: Local development server
 
 paths:
-  /api/v1/health/live:
+  /api/health/live:
     get:
       summary: Liveness probe
       operationId: getLiveness
@@ -23,7 +23,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
 
-  /api/v1/health/ready:
+  /api/health/ready:
     get:
       summary: Readiness probe
       operationId: getReadiness
@@ -42,7 +42,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /api/v1/users:
+  /api/users:
     get:
       summary: List users
       operationId: listUsers
@@ -126,7 +126,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
-  /api/v1/users/{id}:
+  /api/users/{id}:
     parameters:
       - name: id
         in: path

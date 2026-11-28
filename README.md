@@ -24,11 +24,11 @@ A lightweight, modular REST API starter built with Go and Gin.
 4. Start the API: `go run ./cmd/api`
 
 The scaffold currently exposes:
-- `GET /api/v1/health/live`
-- `GET /api/v1/health/ready` (evaluates PostgreSQL, Redis, and MinIO readiness when their respective flags are enabled)
-- `GET /api/v1/users`, `GET /api/v1/users/:id`, `POST /api/v1/users`, `PATCH /api/v1/users/:id`, `DELETE /api/v1/users/:id` (when `DATABASE_ENABLED=true`; see [`docs/openapi.yaml`](docs/openapi.yaml))
-- `GET /swagger/index.html` (interactive Swagger UI API documentation, auto-redirected from `/swagger`)
-- `GET /metrics` when metrics are enabled
+- `GET /api/health/live`
+- `GET /api/health/ready` (evaluates PostgreSQL, Redis, and MinIO readiness when their respective flags are enabled)
+- `GET /api/users`, `GET /api/users/:id`, `POST /api/users`, `PATCH /api/users/:id`, `DELETE /api/users/:id` (when `DATABASE_ENABLED=true`; see [`docs/openapi.yaml`](docs/openapi.yaml))
+- `GET /api/swagger/index.html` (interactive Swagger UI API documentation, auto-redirected from `/api/swagger`)
+- `GET /api/metrics` when metrics are enabled
 - OpenTelemetry distributed tracing with OTLP exporter, W3C context propagation, trace-log correlation, and client instrumentation (PostgreSQL, Redis, MinIO)
 
 ## Configuration

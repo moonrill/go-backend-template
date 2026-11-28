@@ -132,7 +132,7 @@ func setupTestRouter() *gin.Engine {
 
 	r := gin.New()
 	r.Use(middleware.RequestID())
-	h.RegisterRoutes(r.Group("/api/v1"))
+	h.RegisterRoutes(r.Group("/api"))
 	return r
 }
 
@@ -141,13 +141,13 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 
 	// 1. Create valid user
 	createBody := `{"email":"Alice@Example.com","full_name":"Alice Smith","role":"admin"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/users", bytes.NewBufferString(createBody))
+	req := httptest.NewRequest(http.MethodPost, "/api/users", bytes.NewBufferString(createBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST /api/v1/users status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+		t.Fatalf("POST /api/users status = %d, want 201, body = %s", rec.Code, rec.Body.String())
 	}
 
 	var createResp struct {
@@ -163,7 +163,7 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	userID := createResp.Data.ID
 
 	// 2. Duplicate email returns 409 Conflict
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/users", bytes.NewBufferString(createBody))
+	req = httptest.NewRequest(http.MethodPost, "/api/users", bytes.NewBufferString(createBody))
 	req.Header.Set("Content-Type", "application/json")
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -186,7 +186,7 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	}
 
 	// 3. Unknown JSON field rejected with 400
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/users", bytes.NewBufferString(`{"email":"b@example.com","full_name":"Bob","extra":123}`))
+	req = httptest.NewRequest(http.MethodPost, "/api/users", bytes.NewBufferString(`{"email":"b@example.com","full_name":"Bob","extra":123}`))
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -194,7 +194,7 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	}
 
 	// 4. Invalid fields rejected with 400 VALIDATION_ERROR
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/users", bytes.NewBufferString(`{"email":"not-an-email","full_name":"A","role":"superadmin"}`))
+	req = httptest.NewRequest(http.MethodPost, "/api/users", bytes.NewBufferString(`{"email":"not-an-email","full_name":"A","role":"superadmin"}`))
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -202,7 +202,7 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	}
 
 	// 5. GetByID with invalid UUID returns 400
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/users/not-a-uuid", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/users/not-a-uuid", nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -210,7 +210,7 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	}
 
 	// 6. GetByID with non-existent UUID returns 404
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/users/00000000-0000-0000-0000-000000000000", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/users/00000000-0000-0000-0000-000000000000", nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -218,7 +218,7 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	}
 
 	// 7. GetByID succeeds
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/users/"+userID, nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/users/"+userID, nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -226,7 +226,7 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	}
 
 	// 8. PATCH with empty object returns 400
-	req = httptest.NewRequest(http.MethodPatch, "/api/v1/users/"+userID, bytes.NewBufferString(`{}`))
+	req = httptest.NewRequest(http.MethodPatch, "/api/users/"+userID, bytes.NewBufferString(`{}`))
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -234,7 +234,7 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	}
 
 	// 9. PATCH valid update succeeds
-	req = httptest.NewRequest(http.MethodPatch, "/api/v1/users/"+userID, bytes.NewBufferString(`{"full_name":"Alice Updated","is_active":false}`))
+	req = httptest.NewRequest(http.MethodPatch, "/api/users/"+userID, bytes.NewBufferString(`{"full_name":"Alice Updated","is_active":false}`))
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -242,7 +242,7 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	}
 
 	// 10. List users with invalid sort_by rejected (allowlist enforcement)
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/users?sort_by=password%20DROP%20TABLE%20users", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/users?sort_by=password%20DROP%20TABLE%20users", nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -250,22 +250,22 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 	}
 
 	// 11. List users succeeds with pagination metadata
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/users?page=1&page_size=10&sort_by=email&sort_order=asc", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/users?page=1&page_size=10&sort_by=email&sort_order=asc", nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/users status = %d, want 200", rec.Code)
+		t.Fatalf("GET /api/users status = %d, want 200", rec.Code)
 	}
 
 	// 12. DELETE succeeds with 204 and subsequent DELETE returns 404
-	req = httptest.NewRequest(http.MethodDelete, "/api/v1/users/"+userID, nil)
+	req = httptest.NewRequest(http.MethodDelete, "/api/users/"+userID, nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE status = %d, want 204", rec.Code)
 	}
 
-	req = httptest.NewRequest(http.MethodDelete, "/api/v1/users/"+userID, nil)
+	req = httptest.NewRequest(http.MethodDelete, "/api/users/"+userID, nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {

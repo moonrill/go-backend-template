@@ -59,7 +59,7 @@ type UserListResponse struct {
 	Meta    httpx.PageMeta `json:"meta"`
 }
 
-// CreateUserRequest is the payload for POST /api/v1/users.
+// CreateUserRequest is the payload for POST /api/users.
 type CreateUserRequest struct {
 	Email    string `json:"email"`
 	FullName string `json:"full_name"`
@@ -67,7 +67,7 @@ type CreateUserRequest struct {
 	IsActive *bool  `json:"is_active"`
 }
 
-// UpdateUserRequest is the payload for PATCH /api/v1/users/:id.
+// UpdateUserRequest is the payload for PATCH /api/users/:id.
 type UpdateUserRequest struct {
 	Email    *string `json:"email"`
 	FullName *string `json:"full_name"`
@@ -156,7 +156,7 @@ func (r *UpdateUserRequest) NormalizeAndValidate() error {
 	return nil
 }
 
-// ParseListUsersFilter parses and validates query parameters for GET /api/v1/users.
+// ParseListUsersFilter parses and validates query parameters for GET /api/users.
 func ParseListUsersFilter(pageStr, pageSizeStr, roleStr, isActiveStr, searchStr, sortByStr, sortOrderStr string) (ListUsersFilter, error) {
 	var fields []httpx.FieldError
 	filter := ListUsersFilter{

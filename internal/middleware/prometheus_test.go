@@ -41,7 +41,7 @@ func TestPrometheusMiddleware(t *testing.T) {
 	router.GET("/hello/:name", func(c *gin.Context) {
 		c.String(http.StatusOK, "hello "+c.Param("name"))
 	})
-	router.GET("/metrics", func(c *gin.Context) {
+	router.GET("/api/metrics", func(c *gin.Context) {
 		c.String(http.StatusOK, "metrics")
 	})
 
@@ -61,9 +61,9 @@ func TestPrometheusMiddleware(t *testing.T) {
 		t.Fatalf("expected 404, got %d", w2.Code)
 	}
 
-	// 3. /metrics endpoint (should be skipped)
+	// 3. /api/metrics endpoint (should be skipped)
 	w3 := httptest.NewRecorder()
-	req3, _ := http.NewRequest(http.MethodGet, "/metrics", nil)
+	req3, _ := http.NewRequest(http.MethodGet, "/api/metrics", nil)
 	router.ServeHTTP(w3, req3)
 	if w3.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w3.Code)
@@ -81,26 +81,26 @@ func TestPrometheusMiddleware_CardinalityProtection(t *testing.T) {
 	router := gin.New()
 	router.Use(pm.Handler())
 
-	router.GET("/api/v1/users/:id", func(c *gin.Context) {
+	router.GET("/api/users/:id", func(c *gin.Context) {
 		c.Status(http.StatusOK)
 	})
 
 	// Send requests with distinct URL paths that match a single parameterized route
 	initialCount := 0.0
-	if c, err := pm.requestCount.GetMetricWithLabelValues("GET", "/api/v1/users/:id", "200"); err == nil {
+	if c, err := pm.requestCount.GetMetricWithLabelValues("GET", "/api/users/:id", "200"); err == nil {
 		initialCount = getCounterValue(t, c)
 	}
 
 	for i := 0; i < 10; i++ {
 		w := httptest.NewRecorder()
-		req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/users/uuid-%d", i), nil)
+		req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("/api/users/uuid-%d", i), nil)
 		router.ServeHTTP(w, req)
 		if w.Code != http.StatusOK {
 			t.Fatalf("expected 200, got %d", w.Code)
 		}
 	}
 
-	counter, err := pm.requestCount.GetMetricWithLabelValues("GET", "/api/v1/users/:id", "200")
+	counter, err := pm.requestCount.GetMetricWithLabelValues("GET", "/api/users/:id", "200")
 	if err != nil {
 		t.Fatalf("failed to retrieve metric with route label: %v", err)
 	}

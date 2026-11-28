@@ -96,7 +96,7 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 		t.Fatalf("server.New() error = %v", err)
 	}
 
-	// Seed 3 users via HTTP POST /api/v1/users
+	// Seed 3 users via HTTP POST /api/users
 	seedPayloads := []string{
 		`{"email":"charlie@example.com","full_name":"Charlie Admin","role":"admin","is_active":true}`,
 		`{"email":"alice@example.com","full_name":"Alice Member","role":"member","is_active":true}`,
@@ -104,12 +104,12 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	}
 	var createdIDs []string
 	for _, payload := range seedPayloads {
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/users", bytes.NewBufferString(payload))
+		req := httptest.NewRequest(http.MethodPost, "/api/users", bytes.NewBufferString(payload))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusCreated {
-			t.Fatalf("POST /api/v1/users status = %d, body = %s", rec.Code, rec.Body.String())
+			t.Fatalf("POST /api/users status = %d, body = %s", rec.Code, rec.Body.String())
 		}
 		var resp struct {
 			Data users.UserResponse `json:"data"`
@@ -121,11 +121,11 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	}
 
 	// Verify pagination and sorting by email ASC (page_size=2, page=1 -> alice, bob)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/users?page=1&page_size=2&sort_by=email&sort_order=asc", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/users?page=1&page_size=2&sort_by=email&sort_order=asc", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/users status = %d, body = %s", rec.Code, rec.Body.String())
+		t.Fatalf("GET /api/users status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	var listResp struct {
 		Success bool                 `json:"success"`
@@ -143,7 +143,7 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	}
 
 	// Verify filtering by role=admin and search
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/users?role=admin&search=charlie", nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/users?role=admin&search=charlie", nil)
 	rec = httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, req)
 	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
@@ -155,21 +155,21 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 
 	// Verify PATCH and DELETE against PostgreSQL
 	targetID := createdIDs[0]
-	req = httptest.NewRequest(http.MethodPatch, "/api/v1/users/"+targetID, bytes.NewBufferString(`{"full_name":"Charlie Lead Admin"}`))
+	req = httptest.NewRequest(http.MethodPatch, "/api/users/"+targetID, bytes.NewBufferString(`{"full_name":"Charlie Lead Admin"}`))
 	rec = httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
-	req = httptest.NewRequest(http.MethodDelete, "/api/v1/users/"+targetID, nil)
+	req = httptest.NewRequest(http.MethodDelete, "/api/users/"+targetID, nil)
 	rec = httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE status = %d, want 204", rec.Code)
 	}
 
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/users/"+targetID, nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/users/"+targetID, nil)
 	rec = httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {

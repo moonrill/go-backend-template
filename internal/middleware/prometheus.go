@@ -102,8 +102,8 @@ func NewPrometheusMiddleware(reg prometheus.Registerer) (*PrometheusMiddleware, 
 // Handler returns the Gin middleware handler.
 func (m *PrometheusMiddleware) Handler() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Exclude /metrics from being counted
-		if c.Request.URL.Path == "/metrics" {
+		// Exclude /api/metrics from being counted
+		if c.Request.URL.Path == "/api/metrics" {
 			c.Next()
 			return
 		}

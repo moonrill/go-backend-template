@@ -25,7 +25,7 @@ const BASE_URL = __ENV.API_BASE_URL || 'http://localhost:8080';
 export default function () {
     // 1) Health Live Check
     group('Health Live', function () {
-        const res = http.get(`${BASE_URL}/api/v1/health/live`, {
+        const res = http.get(`${BASE_URL}/api/health/live`, {
             tags: { name: 'HealthLive' },
         });
 
@@ -37,7 +37,7 @@ export default function () {
 
     // 2) Health Ready Check
     group('Health Ready', function () {
-        const res = http.get(`${BASE_URL}/api/v1/health/ready`, {
+        const res = http.get(`${BASE_URL}/api/health/ready`, {
             tags: { name: 'HealthReady' },
         });
 
@@ -48,7 +48,7 @@ export default function () {
 
     // 3) Metrics Endpoint Check
     group('Metrics', function () {
-        const res = http.get(`${BASE_URL}/metrics`, {
+        const res = http.get(`${BASE_URL}/api/metrics`, {
             tags: { name: 'Metrics' },
         });
 

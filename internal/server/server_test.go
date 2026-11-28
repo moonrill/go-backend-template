@@ -47,7 +47,7 @@ func TestServerHealthAndMetrics(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	for _, path := range []string{"/api/v1/health/live", "/api/v1/health/ready"} {
+	for _, path := range []string{"/api/health/live", "/api/health/ready"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(rec, req)
@@ -56,11 +56,11 @@ func TestServerHealthAndMetrics(t *testing.T) {
 		}
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/metrics", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /metrics status = %d, want 200", rec.Code)
+		t.Fatalf("GET /api/metrics status = %d, want 200", rec.Code)
 	}
 }
 
@@ -74,11 +74,11 @@ func TestServerReadyFailsWhenDatabaseEnabledButUnavailable(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/health/ready", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/health/ready", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("GET /api/v1/health/ready status = %d, want 503", rec.Code)
+		t.Fatalf("GET /api/health/ready status = %d, want 503", rec.Code)
 	}
 }
 
@@ -92,11 +92,11 @@ func TestServerMetricsDisabled(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/metrics", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
-		t.Fatalf("GET /metrics when disabled status = %d, want 404", rec.Code)
+		t.Fatalf("GET /api/metrics when disabled status = %d, want 404", rec.Code)
 	}
 }
 
@@ -111,7 +111,7 @@ func TestServerUntrustedProxyIgnoresForwardedFor(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/health/live", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/health/live", nil)
 	req.RemoteAddr = "192.0.2.10:12345"
 	req.Header.Set("X-Forwarded-For", "203.0.113.99")
 	rec := httptest.NewRecorder()
@@ -138,11 +138,11 @@ func TestServerRedisReadiness(t *testing.T) {
 			t.Fatalf("New() error = %v", err)
 		}
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/health/ready", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/health/ready", nil)
 		rec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health/ready status = %d, want 200", rec.Code)
+			t.Fatalf("GET /api/health/ready status = %d, want 200", rec.Code)
 		}
 	})
 
@@ -157,19 +157,19 @@ func TestServerRedisReadiness(t *testing.T) {
 		}
 
 		// Liveness must NOT fail just because Redis is unavailable
-		liveReq := httptest.NewRequest(http.MethodGet, "/api/v1/health/live", nil)
+		liveReq := httptest.NewRequest(http.MethodGet, "/api/health/live", nil)
 		liveRec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(liveRec, liveReq)
 		if liveRec.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health/live status = %d, want 200", liveRec.Code)
+			t.Fatalf("GET /api/health/live status = %d, want 200", liveRec.Code)
 		}
 
 		// Readiness must reflect unavailable dependency
-		readyReq := httptest.NewRequest(http.MethodGet, "/api/v1/health/ready", nil)
+		readyReq := httptest.NewRequest(http.MethodGet, "/api/health/ready", nil)
 		readyRec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(readyRec, readyReq)
 		if readyRec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("GET /api/v1/health/ready status = %d, want 503", readyRec.Code)
+			t.Fatalf("GET /api/health/ready status = %d, want 503", readyRec.Code)
 		}
 		if !strings.Contains(readyRec.Body.String(), `"redis":"unavailable"`) {
 			t.Fatalf("expected redis:unavailable in body, got: %s", readyRec.Body.String())
@@ -194,11 +194,11 @@ func TestServerRedisReadiness(t *testing.T) {
 			t.Fatalf("New() error = %v", err)
 		}
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/health/ready", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/health/ready", nil)
 		rec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health/ready status = %d, want 200", rec.Code)
+			t.Fatalf("GET /api/health/ready status = %d, want 200", rec.Code)
 		}
 		if !strings.Contains(rec.Body.String(), `"redis":"ready"`) {
 			t.Fatalf("expected redis:ready in body, got: %s", rec.Body.String())
@@ -218,11 +218,11 @@ func TestServerMinIOReadiness(t *testing.T) {
 			t.Fatalf("New() error = %v", err)
 		}
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/health/ready", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/health/ready", nil)
 		rec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health/ready status = %d, want 200", rec.Code)
+			t.Fatalf("GET /api/health/ready status = %d, want 200", rec.Code)
 		}
 	})
 
@@ -237,19 +237,19 @@ func TestServerMinIOReadiness(t *testing.T) {
 		}
 
 		// Liveness must NOT fail just because MinIO is unavailable
-		liveReq := httptest.NewRequest(http.MethodGet, "/api/v1/health/live", nil)
+		liveReq := httptest.NewRequest(http.MethodGet, "/api/health/live", nil)
 		liveRec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(liveRec, liveReq)
 		if liveRec.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health/live status = %d, want 200", liveRec.Code)
+			t.Fatalf("GET /api/health/live status = %d, want 200", liveRec.Code)
 		}
 
 		// Readiness must reflect unavailable dependency
-		readyReq := httptest.NewRequest(http.MethodGet, "/api/v1/health/ready", nil)
+		readyReq := httptest.NewRequest(http.MethodGet, "/api/health/ready", nil)
 		readyRec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(readyRec, readyReq)
 		if readyRec.Code != http.StatusServiceUnavailable {
-			t.Fatalf("GET /api/v1/health/ready status = %d, want 503", readyRec.Code)
+			t.Fatalf("GET /api/health/ready status = %d, want 503", readyRec.Code)
 		}
 		if !strings.Contains(readyRec.Body.String(), `"minio":"unavailable"`) {
 			t.Fatalf("expected minio:unavailable in body, got: %s", readyRec.Body.String())
@@ -291,11 +291,11 @@ func TestServerMinIOReadiness(t *testing.T) {
 			t.Fatalf("New() error = %v", err)
 		}
 
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/health/ready", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/health/ready", nil)
 		rec := httptest.NewRecorder()
 		srv.Handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health/ready status = %d, want 200", rec.Code)
+			t.Fatalf("GET /api/health/ready status = %d, want 200", rec.Code)
 		}
 		if !strings.Contains(rec.Body.String(), `"minio":"ready"`) {
 			t.Fatalf("expected minio:ready in body, got: %s", rec.Body.String())
@@ -315,7 +315,7 @@ func TestServerTracingEnabled(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/health/live", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/health/live", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec, req)
 
@@ -333,34 +333,34 @@ func TestServerSwaggerEndpoints(t *testing.T) {
 		t.Fatalf("New() error = %v", err)
 	}
 
-	// 1. /swagger redirect
-	req1 := httptest.NewRequest(http.MethodGet, "/swagger", nil)
+	// 1. /api/swagger redirect
+	req1 := httptest.NewRequest(http.MethodGet, "/api/swagger", nil)
 	rec1 := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec1, req1)
 	if rec1.Code != http.StatusMovedPermanently {
-		t.Fatalf("GET /swagger status = %d, want 301", rec1.Code)
+		t.Fatalf("GET /api/swagger status = %d, want 301", rec1.Code)
 	}
-	if loc := rec1.Header().Get("Location"); loc != "/swagger/index.html" {
-		t.Fatalf("GET /swagger redirect location = %q, want /swagger/index.html", loc)
+	if loc := rec1.Header().Get("Location"); loc != "/api/swagger/index.html" {
+		t.Fatalf("GET /api/swagger redirect location = %q, want /api/swagger/index.html", loc)
 	}
 
-	// 2. /swagger/index.html
-	req2 := httptest.NewRequest(http.MethodGet, "/swagger/index.html", nil)
+	// 2. /api/swagger/index.html
+	req2 := httptest.NewRequest(http.MethodGet, "/api/swagger/index.html", nil)
 	rec2 := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusOK {
-		t.Fatalf("GET /swagger/index.html status = %d, want 200", rec2.Code)
+		t.Fatalf("GET /api/swagger/index.html status = %d, want 200", rec2.Code)
 	}
 	if !strings.Contains(rec2.Body.String(), "swagger") {
 		t.Fatalf("expected swagger in body, got: %s", rec2.Body.String()[:100])
 	}
 
-	// 3. /swagger/doc.json
-	req3 := httptest.NewRequest(http.MethodGet, "/swagger/doc.json", nil)
+	// 3. /api/swagger/doc.json
+	req3 := httptest.NewRequest(http.MethodGet, "/api/swagger/doc.json", nil)
 	rec3 := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(rec3, req3)
 	if rec3.Code != http.StatusOK {
-		t.Fatalf("GET /swagger/doc.json status = %d, want 200", rec3.Code)
+		t.Fatalf("GET /api/swagger/doc.json status = %d, want 200", rec3.Code)
 	}
 	if !strings.Contains(rec3.Body.String(), "Go Backend Template API") {
 		t.Fatalf("expected API title in doc.json, got: %s", rec3.Body.String()[:100])
@@ -385,7 +385,7 @@ func TestServerSwaggerMaliciousHostHeader(t *testing.T) {
 	}
 
 	for _, malHost := range maliciousHosts {
-		req := httptest.NewRequest(http.MethodGet, "/swagger/doc.json", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/swagger/doc.json", nil)
 		req.Host = malHost
 		req.Header.Set("X-Forwarded-Proto", "evilproto")
 		rec := httptest.NewRecorder()
@@ -405,7 +405,7 @@ func TestServerSwaggerMaliciousHostHeader(t *testing.T) {
 	}
 
 	// Verify that legitimate subsequent request still sees static configured spec
-	normalReq := httptest.NewRequest(http.MethodGet, "/swagger/doc.json", nil)
+	normalReq := httptest.NewRequest(http.MethodGet, "/api/swagger/doc.json", nil)
 	normalRec := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(normalRec, normalReq)
 
@@ -439,9 +439,9 @@ func TestServerSwaggerConcurrentRequests(t *testing.T) {
 			for j := 0; j < requestsPerGoroutine; j++ {
 				var path string
 				if j%2 == 0 {
-					path = "/swagger/doc.json"
+					path = "/api/swagger/doc.json"
 				} else {
-					path = "/swagger/index.html"
+					path = "/api/swagger/index.html"
 				}
 				req := httptest.NewRequest(http.MethodGet, path, nil)
 				req.Host = fmt.Sprintf("tenant-%d-%d.example.com", workerID, j)
