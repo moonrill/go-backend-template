@@ -70,7 +70,11 @@ func (h *Handler) List(c *gin.Context) {
 		h.writeError(c, err)
 		return
 	}
-	httpx.JSONPaginated(c, http.StatusOK, items, meta)
+	data := make([]UserResponse, len(items))
+	for i, item := range items {
+		data[i] = UserResponse(item)
+	}
+	httpx.JSONPaginated(c, http.StatusOK, data, httpx.PageMeta(meta))
 }
 
 // GetByID godoc
@@ -90,7 +94,7 @@ func (h *Handler) GetByID(c *gin.Context) {
 		h.writeError(c, err)
 		return
 	}
-	httpx.JSONSuccess(c, http.StatusOK, user)
+	httpx.JSONSuccess(c, http.StatusOK, UserResponse(user))
 }
 
 // Create godoc
@@ -112,12 +116,12 @@ func (h *Handler) Create(c *gin.Context) {
 		return
 	}
 
-	user, err := h.service.Create(c.Request.Context(), req)
+	user, err := h.service.Create(c.Request.Context(), CreateInput(req))
 	if err != nil {
 		h.writeError(c, err)
 		return
 	}
-	httpx.JSONSuccess(c, http.StatusCreated, user)
+	httpx.JSONSuccess(c, http.StatusCreated, UserResponse(user))
 }
 
 // Update godoc
@@ -141,12 +145,12 @@ func (h *Handler) Update(c *gin.Context) {
 		return
 	}
 
-	user, err := h.service.Update(c.Request.Context(), c.Param("id"), req)
+	user, err := h.service.Update(c.Request.Context(), c.Param("id"), UpdateInput(req))
 	if err != nil {
 		h.writeError(c, err)
 		return
 	}
-	httpx.JSONSuccess(c, http.StatusOK, user)
+	httpx.JSONSuccess(c, http.StatusOK, UserResponse(user))
 }
 
 // Delete godoc
@@ -194,7 +198,11 @@ func (h *Handler) writeError(c *gin.Context, err error) {
 	var valErr *ValidationError
 	switch {
 	case errors.As(err, &valErr):
-		httpx.JSONError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Request validation failed", valErr.Fields...)
+		details := make([]httpx.FieldError, len(valErr.Fields))
+		for i, f := range valErr.Fields {
+			details[i] = httpx.FieldError(f)
+		}
+		httpx.JSONError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Request validation failed", details...)
 	case errors.Is(err, ErrUserNotFound):
 		httpx.JSONError(c, http.StatusNotFound, "NOT_FOUND", "User not found")
 	case errors.Is(err, ErrEmailConflict):

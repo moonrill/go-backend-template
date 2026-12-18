@@ -21,7 +21,7 @@ import (
 	"github.com/moonrill/go-backend-template/internal/shared/httpx"
 )
 
-func TestUsersModulePostgresIntegration(t *testing.T) {
+func postgresUsersHandler(t testing.TB) http.Handler {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("skipping Users PostgreSQL integration test: TEST_DATABASE_URL is not set")
@@ -40,7 +40,7 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("admin NewPool() error = %v", err)
 	}
-	defer adminPool.Close()
+	t.Cleanup(adminPool.Close)
 
 	schemaName := fmt.Sprintf("test_users_%d", time.Now().UnixNano())
 	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+schemaName); err != nil {
@@ -49,7 +49,9 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		_, _ = adminPool.Exec(cleanupCtx, "DROP SCHEMA IF EXISTS "+schemaName+" CASCADE")
+		if _, err := adminPool.Exec(cleanupCtx, "DROP SCHEMA IF EXISTS "+schemaName+" CASCADE"); err != nil {
+			t.Error(err)
+		}
 	})
 
 	u, err := url.Parse(dsn)
@@ -70,7 +72,7 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewPool() error = %v", err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 
 	if err := postgres.ApplyMigrations(ctx, pool); err != nil {
 		t.Fatalf("ApplyMigrations() error = %v", err)
@@ -96,6 +98,30 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 		t.Fatalf("server.New() error = %v", err)
 	}
 
+	return srv.Handler
+}
+
+func BenchmarkGetUserByID(b *testing.B) {
+	h := postgresUsersHandler(b)
+	post := httptest.NewRecorder()
+	h.ServeHTTP(post, httptest.NewRequest("POST", "/api/users", bytes.NewBufferString(`{"email":"bench@example.com","full_name":"Benchmark"}`)))
+	var created users.UserSuccessResponse
+	if err := json.Unmarshal(post.Body.Bytes(), &created); err != nil || post.Code != 201 || created.Data.ID == "" {
+		b.Fatal(post.Body.String())
+	}
+	path := "/api/users/" + created.Data.ID
+	b.ReportAllocs()
+	for b.Loop() {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), post.Body.Bytes()) {
+			b.Fatal(w.Body.String())
+		}
+	}
+}
+
+func TestUsersModulePostgresIntegration(t *testing.T) {
+	handler := postgresUsersHandler(t)
 	// Seed 3 users via HTTP POST /api/users
 	seedPayloads := []string{
 		`{"email":"charlie@example.com","full_name":"Charlie Admin","role":"admin","is_active":true}`,
@@ -107,7 +133,7 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/users", bytes.NewBufferString(payload))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
-		srv.Handler.ServeHTTP(rec, req)
+		handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("POST /api/users status = %d, body = %s", rec.Code, rec.Body.String())
 		}
@@ -123,7 +149,7 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	// Verify pagination and sorting by email ASC (page_size=2, page=1 -> alice, bob)
 	req := httptest.NewRequest(http.MethodGet, "/api/users?page=1&page_size=2&sort_by=email&sort_order=asc", nil)
 	rec := httptest.NewRecorder()
-	srv.Handler.ServeHTTP(rec, req)
+	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/users status = %d, body = %s", rec.Code, rec.Body.String())
 	}
@@ -145,7 +171,7 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	// Verify filtering by role=admin and search
 	req = httptest.NewRequest(http.MethodGet, "/api/users?role=admin&search=charlie", nil)
 	rec = httptest.NewRecorder()
-	srv.Handler.ServeHTTP(rec, req)
+	handler.ServeHTTP(rec, req)
 	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
 		t.Fatalf("unmarshal filtered list: %v", err)
 	}
@@ -157,21 +183,21 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	targetID := createdIDs[0]
 	req = httptest.NewRequest(http.MethodPatch, "/api/users/"+targetID, bytes.NewBufferString(`{"full_name":"Charlie Lead Admin"}`))
 	rec = httptest.NewRecorder()
-	srv.Handler.ServeHTTP(rec, req)
+	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 
 	req = httptest.NewRequest(http.MethodDelete, "/api/users/"+targetID, nil)
 	rec = httptest.NewRecorder()
-	srv.Handler.ServeHTTP(rec, req)
+	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("DELETE status = %d, want 204", rec.Code)
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/users/"+targetID, nil)
 	rec = httptest.NewRecorder()
-	srv.Handler.ServeHTTP(rec, req)
+	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("GET after DELETE status = %d, want 404", rec.Code)
 	}

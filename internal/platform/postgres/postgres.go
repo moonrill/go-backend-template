@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moonrill/go-backend-template/internal/config"
+	"github.com/moonrill/go-backend-template/internal/platform/postgres/sqlc"
 )
 
 const (
@@ -98,17 +99,29 @@ func WithTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) erro
 		return fmt.Errorf("begin transaction: %w", sanitizeError(err))
 	}
 	defer func() {
-		_ = tx.Rollback(ctx)
+		// A canceled request must not prevent rollback or leave a connection checked out.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = tx.Rollback(cleanup)
 	}()
 
 	if err := fn(tx); err != nil {
 		return err
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit transaction: %w", sanitizeError(err))
 	}
 	return nil
+}
+
+// WithQueries runs related sqlc operations in one transaction. Do not retain
+// the queries beyond the callback or use the pool for part of the operation.
+func WithQueries(ctx context.Context, pool *pgxpool.Pool, fn func(context.Context, *sqlc.Queries) error) error {
+	return WithTx(ctx, pool, func(tx pgx.Tx) error { return fn(ctx, sqlc.New(tx)) })
 }
 
 // IsNotFound reports whether err is pgx.ErrNoRows.

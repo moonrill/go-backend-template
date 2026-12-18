@@ -464,3 +464,19 @@ func TestServerSwaggerConcurrentRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUsersRoutesRequireDatabase(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		cfg := testConfig()
+		cfg.Database.Enabled = enabled
+		srv, err := New(cfg, slog.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(w, httptest.NewRequest("GET", "/api/users", nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("DB enabled=%v, nil pool: got %d", enabled, w.Code)
+		}
+	}
+}

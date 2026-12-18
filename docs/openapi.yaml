@@ -45,6 +45,7 @@ paths:
   /api/users:
     get:
       summary: List users
+      description: Excludes soft-deleted users. Ties sort by ascending ID. No matches returns an empty array with zero total_items and total_pages.
       operationId: listUsers
       tags: [Users]
       parameters:
@@ -102,6 +103,7 @@ paths:
 
     post:
       summary: Create a user
+      description: A single JSON object (64 KiB limit). Email is trimmed and lowercased, full_name is trimmed, and an omitted or blank role defaults to member.
       operationId: createUser
       tags: [Users]
       requestBody:
@@ -136,6 +138,7 @@ paths:
           format: uuid
     get:
       summary: Get a user by ID
+      description: Expects a canonical hyphenated UUID. Missing and soft-deleted users return 404.
       operationId: getUserByID
       tags: [Users]
       responses:
@@ -154,6 +157,7 @@ paths:
 
     patch:
       summary: Partially update a user
+      description: Send a single JSON object (64 KiB limit) with at least one non-null field. Omitted fields remain unchanged. Explicit false disables the user.
       operationId: updateUser
       tags: [Users]
       requestBody:
@@ -181,7 +185,8 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     delete:
-      summary: Delete a user
+      summary: Soft-delete a user
+      description: Returns 204 without a body. Subsequent reads, updates and deletes return 404. The email can be reused.
       operationId: deleteUser
       tags: [Users]
       responses:
@@ -246,6 +251,7 @@ components:
 
     UpdateUserRequest:
       type: object
+      minProperties: 1
       additionalProperties: false
       properties:
         email:
@@ -335,7 +341,7 @@ components:
           enum: [false]
         error:
           type: object
-          required: [code, message]
+          required: [code, message, request_id]
           properties:
             code:
               type: string
@@ -350,31 +356,31 @@ components:
 
   responses:
     BadRequest:
-      description: Validation or malformed JSON error
+      description: VALIDATION_ERROR with field details, or INVALID_JSON for malformed JSON, unknown fields or multiple values
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
-      description: Resource not found
+      description: NOT_FOUND for missing or soft-deleted users
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Conflict:
-      description: Unique constraint conflict
+      description: CONFLICT when the email is already used by a non-deleted user
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     PayloadTooLarge:
-      description: Request body exceeds maximum size limit
+      description: PAYLOAD_TOO_LARGE when decoding a body exceeding 64 KiB
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     InternalError:
-      description: Unexpected server error
+      description: INTERNAL_ERROR without database details
       content:
         application/json:
           schema:

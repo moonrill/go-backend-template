@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,7 +17,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/moonrill/go-backend-template/internal/middleware"
 	"github.com/moonrill/go-backend-template/internal/modules/users"
-	"github.com/moonrill/go-backend-template/internal/platform/postgres/sqlc"
 )
 
 func init() {
@@ -25,30 +25,30 @@ func init() {
 
 type fakeRepo struct {
 	mu    sync.Mutex
-	items map[string]sqlc.User
+	items map[string]users.User
 	seq   int
 }
 
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{
-		items: make(map[string]sqlc.User),
+		items: make(map[string]users.User),
 	}
 }
 
-func (f *fakeRepo) Create(_ context.Context, arg sqlc.CreateUserParams) (sqlc.User, error) {
+func (f *fakeRepo) Create(_ context.Context, arg users.User) (users.User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	for _, existing := range f.items {
 		if existing.Email == arg.Email {
-			return sqlc.User{}, users.ErrEmailConflict
+			return users.User{}, users.ErrEmailConflict
 		}
 	}
 
 	f.seq++
 	id := "11111111-2222-3333-4444-55555555555" + string(rune('0'+f.seq))
 	now := time.Now().UTC()
-	u := sqlc.User{
+	u := users.User{
 		ID:        id,
 		Email:     arg.Email,
 		FullName:  arg.FullName,
@@ -61,40 +61,40 @@ func (f *fakeRepo) Create(_ context.Context, arg sqlc.CreateUserParams) (sqlc.Us
 	return u, nil
 }
 
-func (f *fakeRepo) GetByID(_ context.Context, id string) (sqlc.User, error) {
+func (f *fakeRepo) GetByID(_ context.Context, id string) (users.User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	u, ok := f.items[id]
 	if !ok {
-		return sqlc.User{}, users.ErrUserNotFound
+		return users.User{}, users.ErrUserNotFound
 	}
 	return u, nil
 }
 
-func (f *fakeRepo) List(_ context.Context, _ users.ListUsersFilter) ([]sqlc.User, int64, error) {
+func (f *fakeRepo) List(_ context.Context, _ users.ListUsersFilter) ([]users.User, int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	out := make([]sqlc.User, 0, len(f.items))
+	out := make([]users.User, 0, len(f.items))
 	for _, u := range f.items {
 		out = append(out, u)
 	}
 	return out, int64(len(out)), nil
 }
 
-func (f *fakeRepo) Update(_ context.Context, arg sqlc.UpdateUserParams) (sqlc.User, error) {
+func (f *fakeRepo) Update(_ context.Context, userID string, arg users.UpdateInput) (users.User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	u, ok := f.items[arg.ID]
+	u, ok := f.items[userID]
 	if !ok {
-		return sqlc.User{}, users.ErrUserNotFound
+		return users.User{}, users.ErrUserNotFound
 	}
 	if arg.Email != nil {
 		for id, existing := range f.items {
-			if id != arg.ID && existing.Email == *arg.Email {
-				return sqlc.User{}, users.ErrEmailConflict
+			if id != userID && existing.Email == *arg.Email {
+				return users.User{}, users.ErrEmailConflict
 			}
 		}
 		u.Email = *arg.Email
@@ -109,7 +109,7 @@ func (f *fakeRepo) Update(_ context.Context, arg sqlc.UpdateUserParams) (sqlc.Us
 		u.IsActive = *arg.IsActive
 	}
 	u.UpdatedAt = time.Now().UTC()
-	f.items[arg.ID] = u
+	f.items[userID] = u
 	return u, nil
 }
 
@@ -282,4 +282,98 @@ func TestParseListUsersFilterValidation(t *testing.T) {
 	if len(valErr.Fields) != 6 {
 		t.Fatalf("expected 6 field errors, got %d: %+v", len(valErr.Fields), valErr.Fields)
 	}
+}
+
+type failedRead struct{ users.Repository }
+
+func (failedRead) GetByID(context.Context, string) (users.User, error) {
+	return users.User{}, errors.New("private driver detail")
+}
+
+func TestPrivateErrorStaysInLogs(t *testing.T) {
+	var log bytes.Buffer
+	h := users.NewHandler(users.NewService(failedRead{}), slog.New(slog.NewTextHandler(&log, nil)))
+	r := gin.New()
+	r.Use(middleware.RequestID())
+	h.RegisterRoutes(r.Group("/api"))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/users/11111111-2222-3333-4444-555555555555", nil))
+	if w.Code != 500 || !strings.Contains(w.Body.String(), "INTERNAL_ERROR") || strings.Contains(w.Body.String(), "private driver detail") || !strings.Contains(log.String(), "private driver detail") {
+		t.Fatalf("response=%s log=%s", w.Body, log.String())
+	}
+}
+
+func TestUsersHTTPContract(t *testing.T) {
+	h := setupTestRouter()
+	request := func(method, path, body string, status int) map[string]any {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/users"+path, strings.NewReader(body))
+		r.Header.Set("X-Request-ID", "contract-test")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s: got %d %s, want %d", method, path, w.Code, w.Body, status)
+		}
+		if status == 204 {
+			if w.Body.Len() != 0 {
+				t.Fatal("expected no content")
+			}
+			return nil
+		}
+		var v map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || v["success"] != (status < 400) {
+			t.Fatalf("invalid envelope %s", w.Body)
+		}
+		return v
+	}
+	empty := func() {
+		v := request("GET", "", "", 200)
+		m := v["meta"].(map[string]any)
+		if len(v["data"].([]any)) != 0 || m["page"] != 1.0 || m["page_size"] != 20.0 || m["total_items"] != 0.0 || m["total_pages"] != 0.0 {
+			t.Fatal(v)
+		}
+	}
+	empty()
+	const payload = `{"email":"Test@example.com","full_name":" Jane "}`
+	user := request("POST", "", payload, 201)["data"].(map[string]any)
+	if len(user) != 7 || user["role"] != "member" || user["is_active"] != true || user["email"] != "test@example.com" || user["full_name"] != "Jane" || user["created_at"] == nil || user["updated_at"] == nil {
+		t.Fatal(user)
+	}
+	path := "/" + user["id"].(string)
+	request("PATCH", path, `{"is_active":false}`, 200)
+	updated := request("PATCH", path, `{"role":"viewer"}`, 200)["data"].(map[string]any)
+	if updated["is_active"] != false || updated["email"] != user["email"] || updated["role"] != "viewer" {
+		t.Fatal(updated)
+	}
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+		code, field        string
+	}{
+		{"GET", "/bad", "", 400, "VALIDATION_ERROR", "id"},
+		{"GET", "?page_size=101", "", 400, "VALIDATION_ERROR", "page_size"},
+		{"PATCH", path, "{}", 400, "VALIDATION_ERROR", "body"},
+		{"POST", "", payload + "{}", 400, "INVALID_JSON", ""},
+		{"PATCH", path, `{"extra":1}`, 400, "INVALID_JSON", ""},
+		{"POST", "", `{"full_name":"` + strings.Repeat("x", 65536) + `"}`, 413, "PAYLOAD_TOO_LARGE", ""},
+		{"POST", "", payload, 409, "CONFLICT", ""},
+	} {
+		e := request(tc.method, tc.path, tc.body, tc.status)["error"].(map[string]any)
+		if e["code"] != tc.code || e["request_id"] != "contract-test" || e["message"] == nil {
+			t.Fatal(e)
+		}
+		if tc.field != "" {
+			details := e["details"].([]any)
+			if len(details) != 1 || details[0].(map[string]any)["field"] != tc.field || details[0].(map[string]any)["message"] == nil {
+				t.Fatal(e)
+			}
+		} else if _, ok := e["details"]; ok {
+			t.Fatal(e)
+		}
+	}
+	request("DELETE", path, "", 204)
+	if request("GET", path, "", 404)["error"].(map[string]any)["code"] != "NOT_FOUND" {
+		t.Fatal("deleted user visible")
+	}
+	empty()
 }

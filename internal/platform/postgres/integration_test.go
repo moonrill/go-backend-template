@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres/sqlc"
@@ -35,7 +37,7 @@ func TestPostgresIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("admin NewPool() error = %v", err)
 	}
-	defer adminPool.Close()
+	t.Cleanup(adminPool.Close)
 
 	// Isolate the test run inside a temporary schema so existing database objects are untouched.
 	schemaName := fmt.Sprintf("test_phase2_%d", time.Now().UnixNano())
@@ -45,7 +47,9 @@ func TestPostgresIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		_, _ = adminPool.Exec(cleanupCtx, "DROP SCHEMA IF EXISTS "+schemaName+" CASCADE")
+		if _, err := adminPool.Exec(cleanupCtx, "DROP SCHEMA IF EXISTS "+schemaName+" CASCADE"); err != nil {
+			t.Error(err)
+		}
 	})
 
 	// Configure a dedicated pool whose every connection uses search_path=<schemaName>,public.
@@ -145,6 +149,7 @@ func TestPostgresIntegration(t *testing.T) {
 		t.Fatalf("expected IsNotFound after delete, got: %v", err)
 	}
 
+	testAtomicQueries(t, ctx, pool)
 	// Verify RollbackMigration rolls back the latest version and subsequent rollback returns ErrNoMigrations.
 	if err := postgres.RollbackMigration(ctx, pool); err != nil {
 		t.Fatalf("RollbackMigration() error = %v", err)
@@ -168,4 +173,85 @@ func withSearchPath(dsn, searchPath string) (string, error) {
 	q.Set("search_path", searchPath)
 	u.RawQuery = q.Encode()
 	return u.String(), nil
+}
+
+func testAtomicQueries(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	// Force a constraint failure at COMMIT, after both inserts succeeded.
+	if _, err := pool.Exec(ctx, "ALTER TABLE users ADD UNIQUE (full_name) DEFERRABLE INITIALLY DEFERRED"); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		want int
+	}{
+		{"commit", 2}, {"second insert fails", 0}, {"commit fails", 0}, {"cancel", 0}, {"abort", 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			op, cancel := context.WithCancel(ctx)
+			defer cancel()
+			abort := errors.New("abort")
+			var writes int
+			err := postgres.WithQueries(op, pool, func(got context.Context, q *sqlc.Queries) error {
+				if got != op {
+					t.Fatal("lost caller context")
+				}
+				input := sqlc.CreateUserParams{Email: "first@example.test", FullName: "First", Role: "member", IsActive: true}
+				if _, err := q.CreateUser(got, input); err != nil {
+					return err
+				}
+				writes++
+				if test.name == "cancel" {
+					cancel()
+					return nil
+				}
+				if test.name == "abort" {
+					return abort
+				}
+				if test.name != "second insert fails" {
+					input.Email = "second@example.test"
+				}
+				if test.name != "commit fails" {
+					input.FullName = "Second"
+				}
+				if _, err := q.CreateUser(got, input); err != nil {
+					return err
+				}
+				writes++
+				return nil
+			})
+			switch test.name {
+			case "commit":
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "second insert fails":
+				if writes != 1 || !postgres.IsUniqueViolation(err) {
+					t.Fatalf("second insert: %v", err)
+				}
+			case "commit fails":
+				if writes != 2 || err == nil || !strings.Contains(err.Error(), "commit transaction") {
+					t.Fatalf("commit: %v", err)
+				}
+			case "cancel":
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancel: %v", err)
+				}
+			case "abort":
+				if !errors.Is(err, abort) {
+					t.Fatalf("abort: %v", err)
+				}
+			}
+			if n := pool.Stat().AcquiredConns(); n != 0 {
+				t.Fatalf("leaked %d connections", n)
+			}
+			var count int
+			if err := pool.QueryRow(ctx, "SELECT count(*) FROM users WHERE email LIKE '%@example.test'").Scan(&count); err != nil || count != test.want {
+				t.Fatalf("rows=%d want=%d err=%v", count, test.want, err)
+			}
+			if _, err := pool.Exec(ctx, "DELETE FROM users WHERE email LIKE '%@example.test'"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
