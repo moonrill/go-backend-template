@@ -10,14 +10,13 @@ import (
 	_ "github.com/moonrill/go-backend-template/docs"
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/middleware"
-	"github.com/moonrill/go-backend-template/internal/modules/users"
 	"github.com/moonrill/go-backend-template/internal/platform/observability"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 )
 
-func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []observability.ReadinessCheck, usersHandler *users.Handler) (*http.Server, error) {
+func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []observability.ReadinessCheck, register func(*gin.RouterGroup), limit gin.HandlerFunc) (*http.Server, error) {
 	switch cfg.GinMode {
 	case "release":
 		gin.SetMode(gin.ReleaseMode)
@@ -46,7 +45,13 @@ func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []obs
 		if serviceName == "" {
 			serviceName = cfg.Name
 		}
-		router.Use(otelgin.Middleware(serviceName))
+		// Keep query values out of HTTP span attributes while preserving handler filters.
+		router.Use(func(c *gin.Context) {
+			c.Set("originalQuery", c.Request.URL.RawQuery)
+			c.Request.URL.RawQuery = ""
+		}, otelgin.Middleware(serviceName), func(c *gin.Context) {
+			c.Request.URL.RawQuery = c.GetString("originalQuery")
+		})
 	}
 
 	router.Use(
@@ -54,6 +59,7 @@ func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []obs
 		middleware.SecurityHeaders(),
 		middleware.AccessLog(logger),
 		middleware.Recovery(logger),
+		middleware.Boundary(cfg.Security),
 	)
 
 	if cfg.MetricsEnabled {
@@ -70,22 +76,27 @@ func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []obs
 	api.GET("/health/live", health.Live)
 	api.GET("/health/ready", health.Ready)
 
-	if usersHandler != nil {
-		usersHandler.RegisterRoutes(api)
+	register(api.Group("", limit))
+	ops := api.Group("")
+	if cfg.Security.OpsToken != "" || cfg.Restricted() {
+		ops.Use(middleware.Operations(cfg.Security.OpsToken))
 	}
+	expose := !cfg.Restricted() || cfg.Security.OpsToken != ""
 
-	if cfg.MetricsEnabled {
+	if cfg.MetricsEnabled && expose {
 		metricsHandler, err := observability.NewMetricsHandler()
 		if err != nil {
 			return nil, err
 		}
-		router.GET("/api/metrics", gin.WrapH(metricsHandler))
+		ops.GET("/metrics", gin.WrapH(metricsHandler))
 	}
 
-	router.GET("/api/swagger", func(c *gin.Context) {
-		c.Redirect(http.StatusMovedPermanently, "/api/swagger/index.html")
-	})
-	router.GET("/api/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	if expose && !cfg.Security.DisableSwagger {
+		ops.GET("/swagger", func(c *gin.Context) {
+			c.Redirect(http.StatusMovedPermanently, "/api/swagger/index.html")
+		})
+		ops.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	}
 
 	return &http.Server{
 		Addr:              ":" + cfg.Port,

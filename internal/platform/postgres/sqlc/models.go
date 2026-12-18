@@ -8,6 +8,27 @@ import (
 	"time"
 )
 
+type AuthAction struct {
+	UserID    string    `json:"user_id"`
+	Purpose   string    `json:"purpose"`
+	TokenHash []byte    `json:"token_hash"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type AuthCredential struct {
+	UserID       string     `json:"user_id"`
+	PasswordHash string     `json:"password_hash"`
+	VerifiedAt   *time.Time `json:"verified_at"`
+}
+
+type AuthSession struct {
+	ID          string     `json:"id"`
+	UserID      string     `json:"user_id"`
+	RefreshHash []byte     `json:"refresh_hash"`
+	ExpiresAt   time.Time  `json:"expires_at"`
+	RevokedAt   *time.Time `json:"revoked_at"`
+}
+
 type User struct {
 	ID        string     `json:"id"`
 	Email     string     `json:"email"`

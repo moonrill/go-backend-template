@@ -1,17 +1,13 @@
 package users
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/moonrill/go-backend-template/internal/shared/httpx"
 )
-
-const maxJSONBodyBytes = 64 * 1024 // 64 KiB
 
 type Handler struct {
 	service *Service
@@ -38,6 +34,10 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 // @Summary List users
 // @Description Retrieves a paginated list of users with optional filtering, searching, and sorting.
 // @Tags Users
+// @Security BearerAuth
+// @Failure 401 {object} httpx.ErrorResponse "Authentication required"
+// @Failure 403 {object} httpx.ErrorResponse "Admin required"
+// @Failure 429 {object} httpx.ErrorResponse "Rate limited"
 // @Produce json
 // @Param page query int false "Page number" default(1) minimum(1)
 // @Param page_size query int false "Page size" default(20) minimum(1) maximum(100)
@@ -81,6 +81,10 @@ func (h *Handler) List(c *gin.Context) {
 // @Summary Get user by ID
 // @Description Fetches a single user record by its canonical UUID.
 // @Tags Users
+// @Security BearerAuth
+// @Failure 401 {object} httpx.ErrorResponse "Authentication required"
+// @Failure 403 {object} httpx.ErrorResponse "Admin required"
+// @Failure 429 {object} httpx.ErrorResponse "Rate limited"
 // @Produce json
 // @Param id path string true "User UUID" format(uuid)
 // @Success 200 {object} UserSuccessResponse "User details"
@@ -101,6 +105,10 @@ func (h *Handler) GetByID(c *gin.Context) {
 // @Summary Create a user
 // @Description Creates a new user record.
 // @Tags Users
+// @Security BearerAuth
+// @Failure 401 {object} httpx.ErrorResponse "Authentication required"
+// @Failure 403 {object} httpx.ErrorResponse "Admin required"
+// @Failure 429 {object} httpx.ErrorResponse "Rate limited"
 // @Accept json
 // @Produce json
 // @Param user body CreateUserRequest true "User creation payload"
@@ -112,7 +120,7 @@ func (h *Handler) GetByID(c *gin.Context) {
 // @Router /users [post]
 func (h *Handler) Create(c *gin.Context) {
 	var req CreateUserRequest
-	if err := decodeStrictJSON(c, &req); err != nil {
+	if err := httpx.DecodeStrictJSON(c, &req); err != nil {
 		return
 	}
 
@@ -128,6 +136,10 @@ func (h *Handler) Create(c *gin.Context) {
 // @Summary Update a user
 // @Description Partially updates an existing user record. At least one field must be provided.
 // @Tags Users
+// @Security BearerAuth
+// @Failure 401 {object} httpx.ErrorResponse "Authentication required"
+// @Failure 403 {object} httpx.ErrorResponse "Admin required"
+// @Failure 429 {object} httpx.ErrorResponse "Rate limited"
 // @Accept json
 // @Produce json
 // @Param id path string true "User UUID" format(uuid)
@@ -141,7 +153,7 @@ func (h *Handler) Create(c *gin.Context) {
 // @Router /users/{id} [patch]
 func (h *Handler) Update(c *gin.Context) {
 	var req UpdateUserRequest
-	if err := decodeStrictJSON(c, &req); err != nil {
+	if err := httpx.DecodeStrictJSON(c, &req); err != nil {
 		return
 	}
 
@@ -157,6 +169,10 @@ func (h *Handler) Update(c *gin.Context) {
 // @Summary Delete a user
 // @Description Deletes a user record by UUID.
 // @Tags Users
+// @Security BearerAuth
+// @Failure 401 {object} httpx.ErrorResponse "Authentication required"
+// @Failure 403 {object} httpx.ErrorResponse "Admin required"
+// @Failure 429 {object} httpx.ErrorResponse "Rate limited"
 // @Produce json
 // @Param id path string true "User UUID" format(uuid)
 // @Success 204 "User deleted successfully"
@@ -170,28 +186,6 @@ func (h *Handler) Delete(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
-}
-
-func decodeStrictJSON(c *gin.Context, dst any) error {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxJSONBodyBytes)
-	dec := json.NewDecoder(c.Request.Body)
-	dec.DisallowUnknownFields()
-
-	if err := dec.Decode(dst); err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			httpx.JSONError(c, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request body exceeds maximum allowed size")
-			return err
-		}
-		httpx.JSONError(c, http.StatusBadRequest, "INVALID_JSON", "Request body must be valid JSON without unknown fields")
-		return err
-	}
-
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		httpx.JSONError(c, http.StatusBadRequest, "INVALID_JSON", "Request body must contain a single JSON object")
-		return errors.New("multiple json values")
-	}
-	return nil
 }
 
 func (h *Handler) writeError(c *gin.Context, err error) {

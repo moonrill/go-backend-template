@@ -15,6 +15,11 @@ package main
 // @BasePath /api
 // @schemes http https
 
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
+// @description Use Bearer followed by a space and the access token.
+
 import (
 	"context"
 	"log/slog"

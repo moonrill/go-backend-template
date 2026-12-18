@@ -1,0 +1,244 @@
+package auth_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/moonrill/go-backend-template/internal/config"
+	"github.com/moonrill/go-backend-template/internal/modules/auth"
+	"github.com/moonrill/go-backend-template/internal/platform/postgres"
+	"github.com/moonrill/go-backend-template/internal/server"
+)
+
+type inbox map[string]string
+
+func (m inbox) Send(_ context.Context, email, purpose, raw string) error {
+	m[email+purpose] = raw
+	return nil
+}
+
+func database(t *testing.T) *pgxpool.Pool {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL")
+	}
+	ctx := t.Context()
+	admin, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(admin.Close)
+	schema := fmt.Sprintf("test_auth_%d", time.Now().UnixNano())
+	if _, err = admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, e := admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); e != nil {
+			t.Error(e)
+		}
+	})
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	db, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err = postgres.ApplyMigrations(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func TestAuthLifecycle(t *testing.T) {
+	db := database(t)
+	mail := inbox{}
+	cfg := config.Config{Environment: "production", Database: config.DatabaseConfig{Enabled: true}, Security: config.SecurityConfig{Enabled: true, Key: strings.Repeat("test", 12), LoginLimit: 100}}
+	newAPI := func() http.Handler {
+		srv, err := server.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), server.Dependencies{DB: db, Mailer: mail})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return srv.Handler
+	}
+	h := newAPI()
+	do := func(method, path, body, bearer string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/api/"+path, strings.NewReader(body))
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	call := func(method, path, body, bearer string, status int) string {
+		t.Helper()
+		w := do(method, path, body, bearer)
+		if w.Code != status {
+			t.Fatalf("%s %s: got %d want %d", method, path, w.Code, status)
+		}
+		return w.Body.String()
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const credentials = `{"email":"a@example.test","password":"demo-password-1"}`
+	const account = `{"email":"a@example.test","password":"demo-password-1","full_name":"Test A"}`
+	const email = `{"email":"a@example.test"}`
+	for _, field := range []string{`"role":"admin"`, `"is_active":true`} {
+		call("POST", "auth/register", strings.TrimSuffix(account, "}")+","+field+"}", "", 400)
+	}
+	call("POST", "auth/register", account, "", 201)
+	call("POST", "auth/register", account, "", 409)
+	call("POST", "auth/register", strings.Replace(account, "a@", "b@", 1), "", 201)
+	var other string
+	if err := db.QueryRow(t.Context(), "SELECT id FROM users WHERE email='b@example.test'").Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	tokens := func(body string) auth.Tokens {
+		var v struct{ Data auth.Tokens }
+		if json.Unmarshal([]byte(body), &v) != nil || v.Data.Access == "" || len(v.Data.Refresh) != 43 {
+			t.Fatal("invalid tokens")
+		}
+		return v.Data
+	}
+	login := func() auth.Tokens { return tokens(call("POST", "auth/login", credentials, "", 200)) }
+	a := login()
+	const profile = `{"full_name":"Updated"}`
+	call("GET", "auth/me", "", "", 401)
+	call("GET", "auth/me", "", a.Access+"X", 401)
+	call("PATCH", "auth/me", profile, a.Access, 200)
+	call("PATCH", "auth/me", `{"role":"admin"}`, a.Access, 400)
+	call("PATCH", "auth/me", `{"is_active":false}`, a.Access, 400)
+	for _, role := range []string{"", "member", "viewer", "admin"} {
+		access, status := a.Access, 403
+		if role == "" {
+			access = ""
+			status = 401
+		} else {
+			exec("UPDATE users SET role='" + role + "' WHERE email='a@example.test'")
+			call("GET", "auth/me", "", access, 200)
+		}
+		for _, op := range []struct {
+			method, path, body string
+			want               int
+		}{
+			{"GET", "users", "", 200}, {"POST", "users", `{"email":"c@example.test","full_name":"Example"}`, 201},
+			{"GET", "users/" + other, "", 200}, {"PATCH", "users/" + other, `{"role":"viewer"}`, 200}, {"DELETE", "users/" + other, "", 204},
+		} {
+			if role == "admin" {
+				status = op.want
+			}
+			call(op.method, op.path, op.body, access, status)
+		}
+		if role == "viewer" {
+			call("PATCH", "auth/me", profile, access, 403)
+		}
+	}
+	exec("UPDATE users SET role='member' WHERE email='a@example.test'")
+	call("GET", "users", "", a.Access, 403)
+	refresh := func(raw string) string { return `{"refresh_token":"` + raw + `"}` }
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { results <- do("POST", "auth/refresh", refresh(a.Refresh), "") }()
+	}
+	x, y := <-results, <-results
+	if x.Code != 200 {
+		x, y = y, x
+	}
+	if x.Code != 200 || y.Code != 401 {
+		t.Fatalf("rotation %d %d", x.Code, y.Code)
+	}
+	rotated := tokens(x.Body.String())
+	call("POST", "auth/refresh", refresh(a.Refresh), "", 401)
+	call("POST", "auth/logout", "", rotated.Access, 204)
+	call("POST", "auth/refresh", refresh(rotated.Refresh), "", 401)
+	call("GET", "auth/me", "", a.Access, 401)
+	a, b := login(), login()
+	call("POST", "auth/logout-all", "", a.Access, 204)
+	call("GET", "auth/me", "", b.Access, 401)
+	a = login()
+	exec("UPDATE auth_sessions SET expires_at=now()-interval '1 minute'")
+	call("POST", "auth/refresh", refresh(a.Refresh), "", 401)
+	call("GET", "auth/me", "", a.Access, 401)
+	a = login()
+	call("POST", "auth/change-password", `{"current_password":"demo-password-1","new_password":"demo-password-2"}`, a.Access, 204)
+	call("GET", "auth/me", "", a.Access, 401)
+	call("POST", "auth/login", credentials, "", 401)
+	call("POST", "auth/request-verification", email, "", 202)
+	verify := `{"token":"` + mail["a@example.testverify"] + `"}`
+	call("POST", "auth/verify-email", verify, "", 204)
+	call("POST", "auth/verify-email", verify, "", 401)
+	call("POST", "auth/forgot-password", email, "", 202)
+	reset := `{"new_password":"demo-password-1","token":"` + mail["a@example.testreset"] + `"}`
+	call("POST", "auth/reset-password", reset, "", 204)
+	call("POST", "auth/reset-password", reset, "", 401)
+	a = login()
+	exec("UPDATE users SET is_active=false WHERE email='a@example.test'")
+	call("GET", "auth/me", "", a.Access, 401)
+	call("POST", "auth/login", credentials, "", 401)
+	exec("UPDATE users SET is_active=true WHERE email='a@example.test'")
+	call("GET", "auth/me", "", a.Access, 401)
+	// A pre-auth user has no password. A reset delivered to its email enrolls it.
+	legacy := strings.Replace(credentials, "a@", "c@", 1)
+	call("POST", "auth/login", legacy, "", 401)
+	call("POST", "auth/forgot-password", strings.Replace(email, "a@", "c@", 1), "", 202)
+	legacyReset := strings.Replace(reset, mail["a@example.testreset"], mail["c@example.testreset"], 1)
+	call("POST", "auth/reset-password", legacyReset, "", 204)
+	legacyLogin := tokens(call("POST", "auth/login", legacy, "", 200))
+	exec("UPDATE users SET deleted_at=now() WHERE email='c@example.test'")
+	call("GET", "auth/me", "", legacyLogin.Access, 401)
+	call("POST", "auth/refresh", refresh(legacyLogin.Refresh), "", 401)
+	call("POST", "auth/forgot-password", email, "", 202)
+	exec("UPDATE auth_actions SET expires_at=now()")
+	expiredRequest, _ := json.Marshal(auth.ResetRequest{Token: mail["a@example.testreset"], Password: "new-password-1"})
+	call("POST", "auth/reset-password", string(expiredRequest), "", 401)
+	cfg.Security.Cookies = true
+	cfg.Security.Origins = []string{"https://client.example"}
+	h = newAPI()
+	call("POST", "auth/login", credentials, "", 403)
+	req := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(credentials))
+	req.Header.Set("Origin", cfg.Security.Origins[0])
+	req.Header.Set("X-CSRF", "1")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != 204 || len(w.Result().Cookies()) != 2 || w.Body.Len() != 0 {
+		t.Fatal("cookie login")
+	}
+	for _, cookie := range w.Result().Cookies() {
+		if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
+			t.Fatal("cookie flags")
+		}
+	}
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == "__Host-access" {
+			r := httptest.NewRequest("GET", "/api/auth/me", nil)
+			r.AddCookie(cookie)
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, r)
+			if out.Code != 200 {
+				t.Fatal("cookie profile")
+			}
+		}
+	}
+	cfg.Security = config.SecurityConfig{}
+	h = newAPI()
+	call("GET", "users", "", "", 404)
+	call("POST", "auth/login", credentials, "", 404)
+}

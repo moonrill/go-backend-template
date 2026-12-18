@@ -13,6 +13,7 @@ import (
 )
 
 type Config struct {
+	Security        SecurityConfig
 	Name            string
 	Environment     string
 	GinMode         string
@@ -267,6 +268,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	if err := cfg.loadSecurity(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 

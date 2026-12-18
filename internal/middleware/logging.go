@@ -16,7 +16,7 @@ func AccessLog(logger *slog.Logger) gin.HandlerFunc {
 		attrs := []any{
 			"request_id", c.GetString("request_id"),
 			"method", c.Request.Method,
-			"path", c.Request.URL.Path,
+			"path", c.FullPath(),
 			"status", c.Writer.Status(),
 			"latency_ms", time.Since(start).Milliseconds(),
 			"client_ip", c.ClientIP(),

@@ -1,0 +1,183 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/moonrill/go-backend-template/internal/modules/users"
+	"golang.org/x/crypto/bcrypt"
+)
+
+const passwordCost = 11
+const issuer = "go-backend-template"
+
+type Service struct {
+	repo  Repository
+	users *users.Service
+	key   []byte
+	mail  Mailer
+}
+
+func NewService(r Repository, u *users.Service, key string, m Mailer) *Service {
+	return &Service{repo: r, users: u, key: []byte(key), mail: m}
+}
+
+func randomToken() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func digest(raw string) []byte { sum := sha256.Sum256([]byte(raw)); return sum[:] }
+func passwordHash(password string) (string, error) {
+	if len(password) < 12 || len(password) > 72 || strings.TrimSpace(password) == "" {
+		return "", ErrInvalid
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
+	return string(hash), err
+}
+
+func (s *Service) Register(ctx context.Context, email, name, password string) error {
+	input := users.CreateInput{Email: email, FullName: name}
+	if err := input.NormalizeAndValidate(); err != nil {
+		return ErrInvalid
+	}
+	hash, err := passwordHash(password)
+	if err != nil {
+		return err
+	}
+	return s.repo.Register(ctx, input.Email, input.FullName, hash)
+}
+
+func (s *Service) Login(ctx context.Context, email, password string) (Tokens, error) {
+	if password == "" || len(password) > 72 {
+		return Tokens{}, ErrUnauthorized
+	}
+	a, err := s.repo.Account(ctx, strings.ToLower(strings.TrimSpace(email)))
+	if errors.Is(err, ErrUnauthorized) {
+		// Keep the cost of a missing-account attempt similar to an incorrect password.
+		_, _ = bcrypt.GenerateFromPassword([]byte(password), passwordCost)
+		return Tokens{}, ErrUnauthorized
+	}
+	if err != nil {
+		return Tokens{}, err
+	}
+	if bcrypt.CompareHashAndPassword([]byte(a.Hash), []byte(password)) != nil {
+		return Tokens{}, ErrUnauthorized
+	}
+	raw := randomToken()
+	id, err := s.repo.Start(ctx, a, digest(raw))
+	if err != nil {
+		return Tokens{}, err
+	}
+	return s.tokens(id, raw)
+}
+
+func (s *Service) tokens(id Identity, raw string) (Tokens, error) {
+	now := time.Now()
+	claims := jwt.RegisteredClaims{
+		Subject: id.ID, ID: id.Session,
+		Issuer: issuer, Audience: jwt.ClaimStrings{"api"},
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(AccessTTL)),
+	}
+	access, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.key)
+	return Tokens{Access: access, Refresh: raw, ExpiresIn: int(AccessTTL.Seconds())}, err
+}
+
+func (s *Service) Authenticate(ctx context.Context, raw string) (Identity, error) {
+	var claims jwt.RegisteredClaims
+	token, err := jwt.ParseWithClaims(raw, &claims, func(*jwt.Token) (any, error) { return s.key, nil },
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(issuer),
+		jwt.WithAudience("api"), jwt.WithExpirationRequired(),
+	)
+	if err != nil || !token.Valid || !users.IsValidUUID(claims.Subject) || !users.IsValidUUID(claims.ID) {
+		return Identity{}, ErrUnauthorized
+	}
+	return s.repo.Resolve(ctx, claims.Subject, claims.ID)
+}
+
+func (s *Service) Refresh(ctx context.Context, raw string) (Tokens, error) {
+	if len(raw) != 43 {
+		return Tokens{}, ErrUnauthorized
+	}
+	next := randomToken()
+	id, err := s.repo.Rotate(ctx, digest(raw), digest(next))
+	if err != nil {
+		return Tokens{}, err
+	}
+	return s.tokens(id, next)
+}
+
+func (s *Service) Profile(ctx context.Context, id Identity) (users.User, error) {
+	return s.users.GetByID(ctx, id.ID)
+}
+
+func (s *Service) UpdateProfile(ctx context.Context, id Identity, name string) (users.User, error) {
+	if id.Role != "admin" && id.Role != "member" {
+		return users.User{}, ErrForbidden
+	}
+	return s.users.Update(ctx, id.ID, users.UpdateInput{FullName: &name})
+}
+
+func (s *Service) ChangePassword(ctx context.Context, id Identity, current, next string) error {
+	old, err := s.repo.CurrentHash(ctx, id.ID)
+	if err != nil {
+		return err
+	}
+	if len(current) > 72 || bcrypt.CompareHashAndPassword([]byte(old), []byte(current)) != nil {
+		return ErrUnauthorized
+	}
+	hash, err := passwordHash(next)
+	if err != nil {
+		return err
+	}
+	return s.repo.Change(ctx, Account{ID: id.ID, Hash: old}, hash)
+}
+
+func (s *Service) RequestAction(ctx context.Context, email, purpose string) error {
+	if purpose != "reset" && purpose != "verify" || strings.TrimSpace(email) == "" {
+		return ErrInvalid
+	}
+	if s.mail == nil {
+		return ErrUnavailable
+	}
+	email = strings.ToLower(strings.TrimSpace(email))
+	raw := randomToken()
+	ok, err := s.repo.Issue(ctx, email, purpose, digest(raw))
+	if err != nil {
+		return err
+	}
+	if ok {
+		// Delivery errors must not reveal whether the recipient exists.
+		_ = s.mail.Send(ctx, email, purpose, raw)
+	}
+	return nil
+}
+
+func (s *Service) Confirm(ctx context.Context, purpose, raw, password string) error {
+	if len(raw) != 43 {
+		return ErrUnauthorized
+	}
+	var hash string
+	if purpose == "reset" {
+		var err error
+		hash, err = passwordHash(password)
+		if err != nil {
+			return err
+		}
+	} else if purpose != "verify" {
+		return ErrInvalid
+	}
+	return s.repo.Consume(ctx, purpose, digest(raw), hash)
+}
+
+func (s *Service) Logout(ctx context.Context, id Identity, all bool) error {
+	return s.repo.Revoke(ctx, id, all)
+}

@@ -14,8 +14,8 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 		logger.Error("panic recovered",
 			"request_id", reqID,
 			"method", c.Request.Method,
-			"path", c.Request.URL.Path,
-			"panic", recovered,
+			"path", c.FullPath(),
+			"panic", "redacted",
 		)
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
 			"success": false,

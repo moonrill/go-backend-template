@@ -1,11 +1,15 @@
 package server
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moonrill/go-backend-template/internal/config"
+	"github.com/moonrill/go-backend-template/internal/middleware"
+	"github.com/moonrill/go-backend-template/internal/modules/auth"
 	"github.com/moonrill/go-backend-template/internal/modules/users"
 	"github.com/moonrill/go-backend-template/internal/platform/observability"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
@@ -15,9 +19,10 @@ import (
 
 // Dependencies holds optional external resources wired into the HTTP server.
 type Dependencies struct {
-	DB    *pgxpool.Pool
-	Redis *redis.Client
-	MinIO *minio.Client
+	DB     *pgxpool.Pool
+	Mailer auth.Mailer
+	Redis  *redis.Client
+	MinIO  *minio.Client
 }
 
 // New borrows resources from the caller and wires enabled modules into the router.
@@ -27,6 +32,25 @@ func New(cfg config.Config, logger *slog.Logger, deps ...Dependencies) (*http.Se
 		dep = deps[0]
 	}
 
+	if err := cfg.ValidateSecurity(); err != nil {
+		return nil, err
+	}
+	if cfg.Security.Enabled && dep.DB == nil {
+		return nil, errors.New("auth requires PostgreSQL pool")
+	}
+	if cfg.Security.RequestLimit == 0 {
+		cfg.Security.RequestLimit = 300
+	}
+	if cfg.Security.LoginLimit == 0 {
+		cfg.Security.LoginLimit = 10
+	}
+	limit := middleware.RateLimit(nil, cfg.Security.RequestLimit, cfg.Security.LoginLimit)
+	if cfg.Security.RedisLimits {
+		if dep.Redis == nil {
+			return nil, errors.New("shared limits require Redis client")
+		}
+		limit = middleware.RateLimit(dep.Redis.RDB(), cfg.Security.RequestLimit, cfg.Security.LoginLimit)
+	}
 	var readinessChecks []observability.ReadinessCheck
 	if cfg.Database.Enabled {
 		readinessChecks = append(readinessChecks, observability.ReadinessCheck{
@@ -47,10 +71,19 @@ func New(cfg config.Config, logger *slog.Logger, deps ...Dependencies) (*http.Se
 		})
 	}
 
-	var handler *users.Handler
-	if cfg.Database.Enabled && dep.DB != nil {
-		repo := users.NewRepository(dep.DB)
-		handler = users.NewHandler(users.NewService(repo), logger)
+	register := func(api *gin.RouterGroup) {
+		if !cfg.Database.Enabled || dep.DB == nil {
+			return
+		}
+		svc := users.NewService(users.NewRepository(dep.DB))
+		handler := users.NewHandler(svc, logger)
+		if cfg.Security.Enabled {
+			a := auth.NewHandler(auth.NewService(auth.NewRepository(dep.DB), svc, cfg.Security.Key, dep.Mailer), cfg.Security.Cookies)
+			a.RegisterRoutes(api)
+			handler.RegisterRoutes(api.Group("", a.Require, auth.Admin))
+		} else if !cfg.Restricted() {
+			handler.RegisterRoutes(api)
+		}
 	}
-	return newHTTPServer(cfg, logger, readinessChecks, handler)
+	return newHTTPServer(cfg, logger, readinessChecks, register, limit)
 }

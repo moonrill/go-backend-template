@@ -1,6 +1,6 @@
 # Roadmap Go Backend Template
 
-**18 Desember 2026 · Acuan `c0ef8b2` · Fase 1 selesai di working tree**
+**18 Desember 2026 · Acuan `c0ef8b2` · Fase 1 dan 2 selesai secara lokal**
 
 Tujuannya adalah mempermudah pembuatan REST API baru tanpa mengharuskan setiap proyek menjalankan seluruh infrastruktur. Pertahankan modular monolith berbasis fitur, Gin, PostgreSQL, pgx, sqlc, slog, dan dependency injection manual. Ukur manfaat perubahan arsitektur melalui kemudahan menambah modul, pengujian, dan performa jalur yang benar-benar digunakan.
 
@@ -65,27 +65,29 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 
 **Hasil:** identitas pengguna, akses per resource, dan pencabutan sesi memiliki aturan eksplisit. Modul auth tetap opsional untuk proyek yang tidak menyimpan akun.
 
+**Bukti verifikasi:** [panduan autentikasi dan matriks akses](docs/authentication.md), [tes integrasi PostgreSQL](internal/modules/auth/integration_test.go), [tes log dan trace](internal/modules/auth/handler_test.go), serta [tes pembatasan HTTP](internal/middleware/boundary_test.go). Pengiriman email menggunakan adapter palsu saat pengujian. Pengiriman nyata memerlukan implementasi Mailer dari proyek pengguna.
+
 ### 2.1 Tetapkan kebijakan sebelum menambah endpoint
 
-- [ ] Buat matriks akses untuk anonim, `viewer`, `member`, dan `admin` pada setiap operasi. Pisahkan akses profil sendiri dari pengelolaan seluruh pengguna.
-- [ ] Tentukan perilaku saat auth dimatikan. Usulan untuk production adalah menonaktifkan route terlindungi atau menolak startup jika route tersebut masih terpasang tanpa kebijakan akses.
-- [ ] Pisahkan DTO registrasi publik dari pembuatan akun oleh admin. Tolak pengaturan `role` dan `is_active` melalui registrasi atau pembaruan profil biasa.
-- [ ] Dokumentasikan cara membuat admin pertama, memigrasikan akun lama tanpa password, dan menangani akun nonaktif atau terhapus.
+- [x] Buat matriks akses untuk anonim, `viewer`, `member`, dan `admin` pada setiap operasi. Pisahkan akses profil sendiri dari pengelolaan seluruh pengguna.
+- [x] Tentukan perilaku saat auth dimatikan. Usulan untuk production adalah menonaktifkan route terlindungi atau menolak startup jika route tersebut masih terpasang tanpa kebijakan akses.
+- [x] Pisahkan DTO registrasi publik dari pembuatan akun oleh admin. Tolak pengaturan `role` dan `is_active` melalui registrasi atau pembaruan profil biasa.
+- [x] Dokumentasikan cara membuat admin pertama, memigrasikan akun lama tanpa password, dan menangani akun nonaktif atau terhapus.
 
 ### 2.2 Implementasikan siklus hidup akun dan sesi
 
-- [ ] Rancang migration untuk kredensial dan sesi berikut indeks, kedaluwarsa, dan status pencabutan. Uji upgrade dari schema users saat ini dan rencana pemulihan bila migrasi gagal.
-- [ ] Tambahkan register, login, profil sendiri, refresh, logout, logout semua perangkat, dan perubahan password. Pilih parameter hashing berdasarkan pengukuran biaya pada mesin target.
-- [ ] Evaluasi JWT berumur pendek dan refresh token acak yang disimpan dalam bentuk hash. Dokumentasikan masa berlaku, rotasi kunci, dan batas waktu sampai pencabutan efektif.
-- [ ] Rotasi refresh token secara atomik. Uji dua refresh paralel, token lama yang dipakai ulang, sesi kedaluwarsa, logout, serta perubahan role saat sesi masih aktif.
-- [ ] Tentukan alur verifikasi email dan reset password dengan token sekali pakai. Gunakan pengirim palsu untuk tes dan aktifkan pengiriman nyata hanya jika adapter email tersedia.
+- [x] Rancang migration untuk kredensial dan sesi berikut indeks, kedaluwarsa, dan status pencabutan. Uji upgrade dari schema users saat ini dan rencana pemulihan bila migrasi gagal.
+- [x] Tambahkan register, login, profil sendiri, refresh, logout, logout semua perangkat, dan perubahan password. Pilih parameter hashing berdasarkan pengukuran biaya pada mesin target.
+- [x] Evaluasi JWT berumur pendek dan refresh token acak yang disimpan dalam bentuk hash. Dokumentasikan masa berlaku, rotasi kunci, dan batas waktu sampai pencabutan efektif.
+- [x] Rotasi refresh token secara atomik. Uji dua refresh paralel, token lama yang dipakai ulang, sesi kedaluwarsa, logout, serta perubahan role saat sesi masih aktif.
+- [x] Tentukan alur verifikasi email dan reset password dengan token sekali pakai. Gunakan pengirim palsu untuk tes dan aktifkan pengiriman nyata hanya jika adapter email tersedia.
 
 ### 2.3 Lindungi batas HTTP
 
-- [ ] Terapkan pemeriksaan identitas di middleware dan izin kepemilikan di service. Uji pengguna A yang mencoba membaca, mengubah, atau menghapus akun B.
-- [ ] Tambahkan pembatasan login dan request. Dokumentasikan batas per instance, opsi Redis untuk beberapa replika, perilaku saat Redis gagal, dan respons 429.
-- [ ] Tinjau CORS, trusted proxies, batas body, timeout query, akses Swagger dan metrics. Bila menggunakan cookie, tentukan atribut cookie dan perlindungan CSRF untuk operasi yang mengubah data.
-- [ ] Uji bahwa log, trace, dan pesan error tidak memuat password, token, atau cookie. Perbarui [panduan keamanan](docs/security.md), konfigurasi contoh, dan spesifikasi API.
+- [x] Terapkan pemeriksaan identitas di middleware dan izin kepemilikan di service. Uji pengguna A yang mencoba membaca, mengubah, atau menghapus akun B.
+- [x] Tambahkan pembatasan login dan request. Dokumentasikan batas per instance, opsi Redis untuk beberapa replika, perilaku saat Redis gagal, dan respons 429.
+- [x] Tinjau CORS, trusted proxies, batas body, timeout query, akses Swagger dan metrics. Bila menggunakan cookie, tentukan atribut cookie dan perlindungan CSRF untuk operasi yang mengubah data.
+- [x] Uji bahwa log, trace, dan pesan error tidak memuat password, token, atau cookie. Perbarui [panduan keamanan](docs/security.md), konfigurasi contoh, dan spesifikasi API.
 
 **Kriteria selesai:** tes positif dan negatif mencakup setiap baris matriks akses. Pengguna biasa tidak bisa menaikkan hak sendiri. Sesi yang dicabut tidak bisa diperbarui. Konfigurasi production yang tidak aman terdeteksi sebelum melayani request terlindungi.
 

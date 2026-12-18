@@ -2,6 +2,8 @@
 
 This is a feature-based modular monolith. The API can start without PostgreSQL, Redis, or MinIO. Each enabled integration contributes a readiness check. The users routes require both an enabled database and a non-nil pool.
 
+The [auth module](authentication.md) follows the same flat structure. Its PostgreSQL adapter uses generated [auth queries](../internal/platform/postgres/queries/auth.sql) and transaction-bound queries for session creation and password changes. In staging and production the users module is omitted unless auth is enabled. With auth enabled only administrators can use the management routes.
+
 ## Ownership and startup
 
 | Location | Responsibility |

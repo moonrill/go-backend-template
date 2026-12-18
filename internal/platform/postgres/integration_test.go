@@ -150,7 +150,20 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 
 	testAtomicQueries(t, ctx, pool)
-	// Verify RollbackMigration rolls back the latest version and subsequent rollback returns ErrNoMigrations.
+	// Roll back auth while retaining users, then upgrade a database with existing accounts.
+	if err := postgres.RollbackMigration(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if err := postgres.ApplyMigrations(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var retained bool
+	if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1)", created.ID).Scan(&retained); err != nil || !retained {
+		t.Fatalf("upgrade lost user: %v", err)
+	}
+	if err := postgres.RollbackMigration(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
 	if err := postgres.RollbackMigration(ctx, pool); err != nil {
 		t.Fatalf("RollbackMigration() error = %v", err)
 	}

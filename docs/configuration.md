@@ -12,8 +12,18 @@ The application reads environment variables and automatically loads a local `.en
 | `APP_IDLE_TIMEOUT` | `60s` | Keep-alive idle timeout (positive duration) |
 | `APP_SHUTDOWN_TIMEOUT` | `15s` | Graceful shutdown deadline (positive duration) |
 | `APP_TRUSTED_PROXIES` | *(empty)* | Comma-separated trusted proxy IPs or CIDRs; when empty, forwarded IP headers are ignored |
+| AUTH_ENABLED | false | Requires PostgreSQL, migration 000002 and a JWT secret. See [authentication](authentication.md). |
+| AUTH_JWT_SECRET | empty | Independent random signing secret, at least 32 bytes |
+| AUTH_COOKIES | false | Use secure cookies instead of Bearer tokens |
+| CORS_ORIGINS | empty | Comma-separated exact origins. Required for cookies |
+| REQUEST_TIMEOUT | 8s | Request context deadline |
+| REQUESTS_PER_MINUTE | 300 | Per-IP application limit |
+| AUTH_REQUESTS_PER_MINUTE | 10 | Per-IP limit for login and credential operations |
+| RATE_LIMIT_REDIS | false | Share counters using the enabled Redis client |
+| OPS_TOKEN | empty | Separate Bearer secret of at least 32 bytes. Required for operations endpoints outside development and test |
+| SWAGGER_DISABLED | environment | Defaults to true in staging and production |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
-| `METRICS_ENABLED` | `true` | Exposes `/api/metrics` (`true` or `false`) |
+| `METRICS_ENABLED` | `true` | Enables metrics subject to operations access controls at `/api/metrics` (`true` or `false`) |
 | `DATABASE_ENABLED` | `false` | Enables PostgreSQL connection pool and readiness check |
 | `DATABASE_URL` | *(empty)* | PostgreSQL connection URI (`postgres://...`); required when `DATABASE_ENABLED=true` |
 | `DATABASE_MAX_CONNS` | `10` | Maximum connections in the pool (`>= 1`) |

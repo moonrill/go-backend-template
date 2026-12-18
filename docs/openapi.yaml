@@ -4,7 +4,8 @@ info:
   version: 1.0.0
   description: |
     Reusable Go REST API starter built with Gin, PostgreSQL (`pgx/v5`), and `sqlc`.
-    Note: `/api/users` endpoints are registered when `DATABASE_ENABLED=true`.
+    Auth requires PostgreSQL and AUTH_ENABLED. Users CRUD is admin-only when enabled. Without auth it is available only in development and test.
+    Cookie mode requires an allowed Origin and X-CSRF header equal to 1 on writes. Refresh uses the __Host-refresh cookie instead of JSON.
 servers:
   - url: http://localhost:8080
     description: Local development server
@@ -42,12 +43,363 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/auth/register:
+    post:
+      operationId: authRegister
+      tags: [Auth]
+      summary: Register a member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Account created
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/login:
+    post:
+      operationId: authLogin
+      tags: [Auth]
+      summary: Sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Token pair in bearer mode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "204":
+          description: Secure HttpOnly cookies set in cookie mode
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/refresh:
+    post:
+      operationId: authRefresh
+      tags: [Auth]
+      summary: Rotate the refresh token
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: Token pair in bearer mode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "204":
+          description: Secure HttpOnly cookies set in cookie mode
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/me:
+    get:
+      operationId: authMe
+      tags: [Auth]
+      summary: Read own profile
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      responses:
+        "200":
+          description: Own profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSingleResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+    patch:
+      operationId: authUpdate
+      tags: [Auth]
+      summary: Update own name as member or admin
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileRequest"
+      responses:
+        "200":
+          description: Own profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSingleResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/logout:
+    post:
+      operationId: authLogout
+      tags: [Auth]
+      summary: Revoke this session
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      responses:
+        "204":
+          description: Completed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/logout-all:
+    post:
+      operationId: authLogoutAll
+      tags: [Auth]
+      summary: Revoke all sessions
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      responses:
+        "204":
+          description: Completed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/change-password:
+    post:
+      operationId: authChange
+      tags: [Auth]
+      summary: Change password and revoke all sessions
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeRequest"
+      responses:
+        "204":
+          description: Completed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/forgot-password:
+    post:
+      operationId: authForgot
+      tags: [Auth]
+      summary: Request a password reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailRequest"
+      responses:
+        "202":
+          description: Request accepted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/reset-password:
+    post:
+      operationId: authReset
+      tags: [Auth]
+      summary: Set password with a one-time token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetRequest"
+      responses:
+        "204":
+          description: Completed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/request-verification:
+    post:
+      operationId: authRequestVerification
+      tags: [Auth]
+      summary: Request email verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailRequest"
+      responses:
+        "202":
+          description: Request accepted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/verify-email:
+    post:
+      operationId: authVerify
+      tags: [Auth]
+      summary: Verify an email address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyRequest"
+      responses:
+        "204":
+          description: Completed
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
   /api/users:
     get:
       summary: List users
       description: Excludes soft-deleted users. Ties sort by ascending ID. No matches returns an empty array with zero total_items and total_pages.
       operationId: listUsers
       tags: [Users]
+      security:
+        - bearerAuth: []
+        - accessCookie: []
       parameters:
         - name: page
           in: query
@@ -90,6 +442,14 @@ paths:
             enum: [asc, desc]
             default: desc
       responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
         "200":
           description: Paginated list of users
           content:
@@ -106,6 +466,9 @@ paths:
       description: A single JSON object (64 KiB limit). Email is trimmed and lowercased, full_name is trimmed, and an omitted or blank role defaults to member.
       operationId: createUser
       tags: [Users]
+      security:
+        - bearerAuth: []
+        - accessCookie: []
       requestBody:
         required: true
         content:
@@ -113,6 +476,14 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateUserRequest"
       responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
         "201":
           description: User created
           content:
@@ -141,7 +512,18 @@ paths:
       description: Expects a canonical hyphenated UUID. Missing and soft-deleted users return 404.
       operationId: getUserByID
       tags: [Users]
+      security:
+        - bearerAuth: []
+        - accessCookie: []
       responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
         "200":
           description: User details
           content:
@@ -160,6 +542,9 @@ paths:
       description: Send a single JSON object (64 KiB limit) with at least one non-null field. Omitted fields remain unchanged. Explicit false disables the user.
       operationId: updateUser
       tags: [Users]
+      security:
+        - bearerAuth: []
+        - accessCookie: []
       requestBody:
         required: true
         content:
@@ -167,6 +552,14 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateUserRequest"
       responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
         "200":
           description: Updated user
           content:
@@ -189,7 +582,18 @@ paths:
       description: Returns 204 without a body. Subsequent reads, updates and deletes return 404. The email can be reused.
       operationId: deleteUser
       tags: [Users]
+      security:
+        - bearerAuth: []
+        - accessCookie: []
       responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
         "204":
           description: User deleted
         "400":
@@ -200,7 +604,75 @@ paths:
           $ref: "#/components/responses/InternalError"
 
 components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+    accessCookie: {type: apiKey, in: cookie, name: __Host-access}
   schemas:
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, full_name, password]
+      properties:
+        email: {type: string, format: email}
+        full_name: {type: string, minLength: 2, maxLength: 150}
+        password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refresh_token]
+      properties:
+        refresh_token: {type: string, writeOnly: true}
+    ChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
+        new_password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
+    ProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [full_name]
+      properties:
+        full_name: {type: string, minLength: 2, maxLength: 150}
+    EmailRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: {type: string, format: email}
+    ResetRequest:
+      type: object
+      additionalProperties: false
+      required: [token, new_password]
+      properties:
+        token: {type: string, writeOnly: true}
+        new_password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
+    VerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: {type: string, writeOnly: true}
+    TokenResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: {type: boolean, enum: [true]}
+        data:
+          type: object
+          required: [access_token, refresh_token, expires_in]
+          properties:
+            access_token: {type: string}
+            refresh_token: {type: string}
+            expires_in: {type: integer, example: 600}
     User:
       type: object
       required: [id, email, full_name, role, is_active, created_at, updated_at]
@@ -355,6 +827,30 @@ components:
                 $ref: "#/components/schemas/FieldError"
 
   responses:
+    Unauthorized:
+      description: Invalid session or token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Permission or origin denied
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    RateLimited:
+      description: Retry after the window resets (Retry-After in seconds)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unavailable:
+      description: Email delivery or shared limit store unavailable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     BadRequest:
       description: VALIDATION_ERROR with field details, or INVALID_JSON for malformed JSON, unknown fields or multiple values
       content:

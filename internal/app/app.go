@@ -41,6 +41,14 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			dbPool.Close()
 			logger.Info("database connection pool closed")
 		}()
+		if cfg.Security.Enabled {
+			check, cancel := context.WithTimeout(ctx, cfg.Database.ConnectTimeout)
+			_, err = dbPool.Exec(check, "SELECT 1 FROM auth_credentials,auth_sessions,auth_actions LIMIT 0")
+			cancel()
+			if err != nil {
+				return errors.New("auth schema unavailable, apply migrations before startup")
+			}
+		}
 		deps.DB = dbPool
 		logger.Info("database connection pool initialized", "max_conns", cfg.Database.MaxConns)
 	}

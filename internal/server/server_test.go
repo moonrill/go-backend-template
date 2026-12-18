@@ -480,3 +480,33 @@ func TestUsersRoutesRequireDatabase(t *testing.T) {
 		}
 	}
 }
+
+func TestRestrictedOperations(t *testing.T) {
+	cfg := testConfig()
+	cfg.Environment = "production"
+	for _, secret := range []string{"", strings.Repeat("ops-", 10)} {
+		cfg.Security.OpsToken = secret
+		srv, err := New(cfg, slog.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"/api/metrics", "/api/swagger/doc.json"} {
+			for _, pass := range []bool{false, true} {
+				r := httptest.NewRequest("GET", path, nil)
+				want := 401
+				if pass {
+					r.Header.Set("Authorization", "Bearer "+secret)
+					want = 200
+				}
+				if secret == "" {
+					want = 404
+				}
+				w := httptest.NewRecorder()
+				srv.Handler.ServeHTTP(w, r)
+				if w.Code != want {
+					t.Fatalf("%s got %d want %d", path, w.Code, want)
+				}
+			}
+		}
+	}
+}
