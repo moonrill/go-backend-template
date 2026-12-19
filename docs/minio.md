@@ -130,15 +130,10 @@ err = storage.DeleteObject(ctx, "documents/hello.txt")
 MinIO runs under an isolated Docker Compose profile (`minio`) so it never starts in the default configuration:
 
 ```bash
-# Start only the API (default)
-docker compose up -d
-
-# Start API with MinIO
-docker compose --profile minio up -d
-
-# Start API with PostgreSQL, Redis, and MinIO
-docker compose --profile postgres --profile redis --profile minio up -d
+docker compose --profile minio up -d --wait minio
 ```
+
+Enable `MINIO_ENABLED=true` in `.env` and configure the connection before starting the API. See [local Compose setups](getting-started.md#local-compose-setups).
 
 ### Ports and Console
 - **MinIO S3 API**: `127.0.0.1:9000`

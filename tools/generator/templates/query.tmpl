@@ -1,0 +1,6 @@
+-- name: List{{.Prefix}}ByOwner :many
+{{define "list"}}SELECT p.id, p.name
+FROM "{{.Name}}" AS p
+JOIN users AS u ON u.id = p.owner_id
+WHERE p.owner_id = $1 AND u.deleted_at IS NULL AND u.is_active
+ORDER BY p.id;{{end}}{{template "list" .}}

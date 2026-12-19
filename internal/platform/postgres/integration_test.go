@@ -52,8 +52,8 @@ func TestPostgresIntegration(t *testing.T) {
 		}
 	})
 
-	// Configure a dedicated pool whose every connection uses search_path=<schemaName>,public.
-	isolatedDSN, err := withSearchPath(dsn, schemaName+",public")
+	// Configure a dedicated pool whose every connection uses search_path=<schemaName>.
+	isolatedDSN, err := withSearchPath(dsn, schemaName)
 	if err != nil {
 		t.Fatalf("withSearchPath() error = %v", err)
 	}
@@ -154,8 +154,15 @@ func TestPostgresIntegration(t *testing.T) {
 	if _, err := pool.Exec(ctx, "UPDATE users SET email_verified_at=now() WHERE id=$1", created.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.RollbackMigration(ctx, pool); err != nil {
-		t.Fatal(err)
+	var applied int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&applied); err != nil || applied < 2 {
+		t.Fatalf("applied migrations: %d, %v", applied, err)
+	}
+	// Roll back generated modules before reaching auth (version 2).
+	for range applied - 1 {
+		if err := postgres.RollbackMigration(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var authObjects int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relname LIKE 'auth_%'").Scan(&authObjects); err != nil || authObjects != 0 {
@@ -177,7 +184,7 @@ func TestPostgresIntegration(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND email_verified_at IS NOT NULL)", created.ID).Scan(&retained); err != nil || !retained {
 		t.Fatalf("upgrade lost user: %v", err)
 	}
-	for range 2 {
+	for range applied {
 		if err := postgres.RollbackMigration(ctx, pool); err != nil {
 			t.Fatal(err)
 		}

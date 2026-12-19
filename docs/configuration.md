@@ -79,11 +79,13 @@ Set `GRAFANA_ADMIN_PASSWORD` before starting the optional monitoring profile. Gr
 | `OTEL_TRACES_SAMPLER_ARG` | `1.0` | Sampler ratio argument between `0.0` and `1.0` |
 | `OTEL_RESOURCE_ATTRIBUTES` | *(empty)* | Custom resource attributes (comma-separated `key=value`) |
 
-## Docker Compose overrides
+## Docker Compose settings
 
 | Variables | Compose defaults |
 |---|---|
 | POSTGRES_USER, POSTGRES_DB, POSTGRES_PORT | app, app, 5432 |
+| API_HOST_PORT | 8080 (host port for the API container) |
+| MINIO_IMAGE | Optional image override for the [MinIO profile](getting-started.md#local-compose-setups) |
 | POSTGRES_PASSWORD | Local development password in compose.yaml |
 | REDIS_PORT | 6379 |
 | MINIO_PORT, MINIO_CONSOLE_PORT | 9000, 9001 |

@@ -16,8 +16,10 @@ PostgreSQL is optional by default (`DATABASE_ENABLED=false`). When `DATABASE_ENA
 Start a local PostgreSQL 17 instance using the `postgres` Compose profile:
 
 ```bash
-docker compose --profile postgres up -d postgres
+docker compose --profile postgres up -d --wait postgres
 ```
+
+Follow the [local API setup](getting-started.md#local-api-with-postgresql) to set `.env` and apply migrations manually. Make reads `DATABASE_URL` from the command line or shell environment.
 
 ## Database Migrations
 

@@ -108,15 +108,10 @@ Core application modules (such as `users`) do not depend on Redis or the cache a
 Redis runs under an isolated Docker Compose profile (`redis`) so it never starts in the default configuration:
 
 ```bash
-# Start only the API (default)
-docker compose up -d
-
-# Start API with Redis
-docker compose --profile redis up -d
-
-# Start API with both PostgreSQL and Redis
-docker compose --profile postgres --profile redis up -d
+docker compose --profile redis up -d --wait redis
 ```
+
+Enable `REDIS_ENABLED=true` in `.env` and configure the connection before starting the API. See [local Compose setups](getting-started.md#local-compose-setups).
 
 ### Security and Storage
 - **Network Isolation**: Redis binds to `127.0.0.1:6379` on the host to prevent accidental public exposure.

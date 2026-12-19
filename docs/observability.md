@@ -148,11 +148,8 @@ The repository provides a complete local observability stack in `compose.yaml` u
 
 ```bash
 # Ensure GRAFANA_ADMIN_PASSWORD is configured in .env before starting
-# Start the monitoring stack alongside PostgreSQL, Redis, and MinIO
-docker compose --profile monitoring --profile postgres --profile redis --profile minio up -d
-
-# Start only the application and monitoring stack
-docker compose --profile monitoring up -d
+# Start only monitoring services. Run the API and k6 separately.
+docker compose --profile monitoring up -d prometheus grafana tempo loki alloy
 ```
 
 ### Accessing the Grafana Dashboard

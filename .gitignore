@@ -15,3 +15,5 @@ coverage.html
 /api.exe
 /docs/swagger.json
 /docs/swagger.yaml
+
+/tmp/

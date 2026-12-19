@@ -19,6 +19,7 @@ import (
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
 	"github.com/moonrill/go-backend-template/internal/server"
 	"github.com/moonrill/go-backend-template/internal/shared/httpx"
+	"github.com/moonrill/go-backend-template/tests/fixtures"
 )
 
 func postgresUsersHandler(t testing.TB) http.Handler {
@@ -59,7 +60,7 @@ func postgresUsersHandler(t testing.TB) http.Handler {
 		t.Fatalf("parse dsn: %v", err)
 	}
 	q := u.Query()
-	q.Set("search_path", schemaName+",public")
+	q.Set("search_path", schemaName)
 	u.RawQuery = q.Encode()
 
 	pool, err := postgres.NewPool(ctx, config.DatabaseConfig{
@@ -92,6 +93,13 @@ func postgresUsersHandler(t testing.TB) http.Handler {
 			ConnectTimeout: 2 * time.Second,
 		},
 	}
+	if _, benchmarking := t.(*testing.B); benchmarking {
+		// Exercise the limiter without exhausting its per-minute budget.
+		cfg.Security.RequestLimit = 1 << 30
+		if _, err := pool.Exec(ctx, fixtures.InsertUsers, 100); err != nil {
+			t.Fatal(err)
+		}
+	}
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	srv, err := server.New(cfg, logger, server.Dependencies{DB: pool})
 	if err != nil {
@@ -103,18 +111,18 @@ func postgresUsersHandler(t testing.TB) http.Handler {
 
 func BenchmarkGetUserByID(b *testing.B) {
 	h := postgresUsersHandler(b)
-	post := httptest.NewRecorder()
-	h.ServeHTTP(post, httptest.NewRequest("POST", "/api/users", bytes.NewBufferString(`{"email":"bench@example.com","full_name":"Benchmark"}`)))
-	var created users.UserSuccessResponse
-	if err := json.Unmarshal(post.Body.Bytes(), &created); err != nil || post.Code != 201 || created.Data.ID == "" {
-		b.Fatal(post.Body.String())
+	path := "/api/users/" + fixtures.FirstUserID
+	first := httptest.NewRecorder()
+	h.ServeHTTP(first, httptest.NewRequest("GET", path, nil))
+	var response users.UserSuccessResponse
+	if err := json.Unmarshal(first.Body.Bytes(), &response); err != nil || first.Code != 200 || response.Data.ID != fixtures.FirstUserID {
+		b.Fatal(first.Body.String())
 	}
-	path := "/api/users/" + created.Data.ID
 	b.ReportAllocs()
 	for b.Loop() {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
-		if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), post.Body.Bytes()) {
+		if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), first.Body.Bytes()) {
 			b.Fatal(w.Body.String())
 		}
 	}

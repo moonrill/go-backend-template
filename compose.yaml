@@ -6,7 +6,7 @@ services:
       - path: .env
         required: false
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${API_HOST_PORT:-8080}:${APP_PORT:-8080}"
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -25,7 +25,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app_local_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-app}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -53,7 +53,7 @@ services:
       - no-new-privileges:true
 
   minio:
-    image: minio/minio:RELEASE.2024-11-07T00-52-28Z
+    image: ${MINIO_IMAGE:-minio/minio:RELEASE.2024-11-07T00-52-28Z}
     profiles:
       - minio
     command: server /data --console-address ":9001"
@@ -66,7 +66,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "mc ready local || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/ready || exit 1"]
       interval: 5s
       timeout: 3s
       retries: 5

@@ -12,11 +12,13 @@ go run ./cmd/api
 
 Check [liveness](http://localhost:8080/api/health/live) or open [Swagger UI](http://localhost:8080/api/swagger/index.html). The default API starts without a local environment file, Docker or a database.
 
+Starting your own project? [Preview a rename and choose a Compose setup](docs/getting-started.md) or [generate a module](docs/creating-module.md).
+
 ## Optional services
 
 - Copy [.env.example](.env.example) to `.env` for local overrides. See [.env.full.example](.env.full.example) for additional settings.
 - For users and [authentication](docs/authentication.md), enable PostgreSQL, follow the [migration guide](docs/database.md#database-migrations) through 000002, then set `AUTH_ENABLED=true` and a private `AUTH_JWT_SECRET`. With auth disabled, the example users routes are public in development and test only.
-- For Docker, run `docker compose up --build api`. Set `GRAFANA_ADMIN_PASSWORD` if you enable [monitoring](docs/observability.md).
+- For Docker, see [local Compose setups](docs/getting-started.md#local-compose-setups). Use `compose.yaml` for optional services and run migrations manually. Set `GRAFANA_ADMIN_PASSWORD` if you enable [monitoring](docs/observability.md).
 
 ## Endpoints
 

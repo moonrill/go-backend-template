@@ -1,0 +1,18 @@
+package {{.Name}}
+
+import (
+	"context"
+
+	"{{.Module}}/internal/modules/users"
+)
+
+type Service struct{ repo Repository }
+
+func NewService(repo Repository) *Service { return &Service{repo: repo} }
+
+func (s *Service) List(ctx context.Context, owner string) ([]Item, error) {
+	if !users.IsValidUUID(owner) {
+		return nil, ErrOwnerRequired
+	}
+	return s.repo.ListByOwner(ctx, owner)
+}

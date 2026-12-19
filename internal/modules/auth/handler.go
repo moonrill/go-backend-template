@@ -50,6 +50,14 @@ func fail(c *gin.Context, err error) {
 }
 
 func identity(c *gin.Context) Identity { return c.MustGet(identityKey).(Identity) }
+
+// CurrentUserID returns an empty string outside an authenticated route.
+func CurrentUserID(c *gin.Context) string {
+	v, _ := c.Get(identityKey)
+	id, _ := v.(Identity)
+	return id.ID
+}
+
 func (h *Handler) Require(c *gin.Context) {
 	var raw string
 	if h.cookies {

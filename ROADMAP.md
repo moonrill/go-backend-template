@@ -107,25 +107,30 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 
 ### 3.1 Inisialisasi proyek
 
-- [ ] Sediakan tool Go untuk mengganti module path, internal imports, dan nama aplikasi. Tampilkan daftar perubahan melalui mode `--dry-run` sebelum penulisan.
-- [ ] Buat konfigurasi lokal dari `.env.example` hanya jika belum ada. Jangan menyalin secret atau menimpa konfigurasi pengguna.
-- [ ] Uji pada salinan bersih di Windows dan Linux, termasuk path berspasi, nama modul tidak valid, serta eksekusi kedua pada proyek yang sudah diinisialisasi.
+- [x] Sediakan tool Go untuk mengganti module path, internal imports, dan nama aplikasi. Tampilkan daftar perubahan melalui mode `--dry-run` sebelum penulisan.
+- [x] Buat konfigurasi lokal dari `.env.example` hanya jika belum ada. Jangan menyalin secret atau menimpa konfigurasi pengguna.
+- [x] Uji pada salinan bersih di Windows dan Linux, termasuk path berspasi, nama modul tidak valid, serta eksekusi kedua pada proyek yang sudah diinisialisasi.
 
 ### 3.2 Generator dan contoh relasi
 
-- [ ] Buat generator berbasis `text/template` untuk entity, DTO, handler, service, kontrak repository, adapter, dan tes minimal. Sediakan pilihan membuat query dan migration.
-- [ ] Validasi nama package dan benturan file atau nomor migration sebelum menulis. Tampilkan langkah registrasi route dan izin yang masih memerlukan keputusan developer.
-- [ ] Gunakan contoh `projects` milik user untuk menguji foreign key, daftar per pemilik, aturan akses, dan perilaku saat pemilik dihapus. Tempatkan contoh sebagai fixture bila tidak diperlukan dalam aplikasi bawaan.
-- [ ] Tambahkan seed deterministik untuk pengembangan dan benchmark. Pisahkan data uji dari migration produksi dan tolak target yang tidak ditandai sebagai database uji.
+- [x] Buat generator berbasis `text/template` untuk entity, DTO, handler, service, kontrak repository, adapter, dan tes minimal. Sediakan pilihan membuat query dan migration.
+- [x] Validasi nama package dan benturan file atau nomor migration sebelum menulis. Tampilkan langkah registrasi route dan izin yang masih memerlukan keputusan developer.
+- [x] Gunakan contoh `projects` milik user untuk menguji foreign key, daftar per pemilik, aturan akses, dan perilaku saat pemilik dihapus. Tempatkan contoh sebagai fixture bila tidak diperlukan dalam aplikasi bawaan.
+- [x] Tambahkan seed deterministik untuk pengembangan dan benchmark. Pisahkan data uji dari migration produksi dan tolak target yang tidak ditandai sebagai database uji.
 
 ### 3.3 Perintah dan profil pengembangan
 
-- [ ] Pertahankan target Makefile saat ini. Tambahkan perintah untuk init, generator, seed, hot reload opsional, lint, integration test, dan benchmark. Sertakan padanan langsung tanpa Make untuk Windows.
-- [ ] Dokumentasikan kombinasi profil Compose yang sudah ada. Minimal menjalankan API saja, profil data menambah `postgres`, profil lengkap menambah `redis` dan `minio`, lalu `monitoring` dapat dipilih terpisah.
-- [ ] Selaraskan flag aplikasi dengan profil Compose. Uji liveness, readiness, serta ketersediaan route untuk tiap kombinasi dan ketika satu layanan aktif gagal.
-- [ ] Tambahkan panduan pembuatan modul, regenerasi sqlc dan Swagger, serta diagnosis kegagalan startup ke [panduan awal](docs/getting-started.md).
+- [x] Pertahankan target Makefile saat ini. Tambahkan perintah untuk init, generator, seed, hot reload opsional, lint, integration test, dan benchmark. Sertakan padanan langsung tanpa Make untuk Windows.
+- [x] Dokumentasikan penggunaan satu `compose.yaml` untuk API minimal dan profil opsional `postgres`, `redis`, `minio` dan `monitoring`.
+- [x] Selaraskan flag aplikasi dengan profil Compose. Uji liveness, readiness, serta ketersediaan route untuk tiap kombinasi dan ketika satu layanan aktif gagal.
+- [x] Tambahkan panduan pembuatan modul, regenerasi sqlc dan Swagger, serta diagnosis kegagalan startup ke [panduan awal](docs/getting-started.md).
 
 **Kriteria selesai:** dari salinan bersih, developer dapat mengganti nama proyek, menjalankan API minimal, membuat modul contoh, menjalankan migrasi di database uji, dan meluluskan tes tanpa mengubah file hasil generate secara manual.
+
+**Verifikasi Fase 3**
+
+- Salinan bersih Windows (sqlc) dan Linux (pgx) dengan path berspasi lulus init, pembuatan [modul projects](docs/creating-module.md), tes PostgreSQL, rollback, vet dan build. Modul contoh hanya dibuat di salinan uji. [Seed dan benchmark](docs/testing.md) memakai data deterministik.
+- [Panduan Compose](docs/getting-started.md#local-compose-setups) memakai satu `compose.yaml`. Pilih layanan lewat profil, atur koneksi API di `.env` dan jalankan migrasi manual agar startup tidak mengubah schema. Pada pengujian sebelumnya, liveness tetap 200 dan readiness menjadi 503 saat satu dependency aktif dihentikan. MinIO memakai `MINIO_IMAGE` alternatif. Monitoring hanya diuji konfigurasinya.
 
 <a id="fase-4"></a>
 ## Fase 4 — Pengujian otomatis dan CI
