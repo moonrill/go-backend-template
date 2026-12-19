@@ -12,7 +12,7 @@ type memoryUser struct {
 	saved User
 }
 
-func (r *memoryUser) Create(_ context.Context, user User) (User, error) {
+func (r *memoryUser) Create(_ context.Context, user User, _ string) (User, error) {
 	r.saved = user
 	return user, nil
 }
@@ -39,7 +39,7 @@ func TestServiceWithoutAdapters(t *testing.T) {
 		t.Fatalf("invalid input: %v", err)
 	}
 	user, err := svc.Create(ctx, CreateInput{Email: " Jane@Example.com ", FullName: " Jane "})
-	if err != nil || user.Email != "jane@example.com" || user.FullName != "Jane" || user.Role != "member" || !user.IsActive {
+	if err != nil || user.Email != "jane@example.com" || user.FullName != "Jane" || user.Role != "user" || !user.IsActive {
 		t.Fatalf("create: %+v %v", user, err)
 	}
 	const id = "11111111-2222-3333-4444-555555555555"

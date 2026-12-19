@@ -7,10 +7,10 @@ INSERT INTO users (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, email, full_name, role, is_active, created_at, updated_at, deleted_at;
+RETURNING *;
 
 -- name: GetUserByID :one
-SELECT id, email, full_name, role, is_active, created_at, updated_at, deleted_at
+SELECT *
 FROM users
 WHERE id = $1 AND deleted_at IS NULL;
 
@@ -23,7 +23,7 @@ SET
     is_active = COALESCE(sqlc.narg('is_active'), is_active),
     updated_at = NOW()
 WHERE id = sqlc.arg('id') AND deleted_at IS NULL
-RETURNING id, email, full_name, role, is_active, created_at, updated_at, deleted_at;
+RETURNING *;
 
 -- name: DeleteUser :execrows
 UPDATE users
@@ -46,7 +46,7 @@ WHERE
     );
 
 -- name: ListUsers :many
-SELECT id, email, full_name, role, is_active, created_at, updated_at, deleted_at
+SELECT *
 FROM users
 WHERE
     deleted_at IS NULL
@@ -68,3 +68,5 @@ ORDER BY
 LIMIT sqlc.arg('limit')
 OFFSET sqlc.arg('offset');
 
+-- name: CreateUserCredential :exec
+INSERT INTO auth_credentials (user_id, password_hash) VALUES ($1, $2);

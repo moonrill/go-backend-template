@@ -22,15 +22,26 @@ type Handler struct {
 func NewHandler(s *Service, cookies bool) *Handler { return &Handler{s, cookies} }
 func fail(c *gin.Context, err error) {
 	c.Abort()
+	if users.WriteValidationError(c, err) {
+		return
+	}
 	switch {
+	case errors.Is(err, ErrProviderConflict):
+		httpx.JSONError(c, 409, "CONFLICT", "Account already exists. Sign in first to link a provider.")
+	case errors.Is(err, ErrSessionMissing):
+		httpx.JSONError(c, 404, "NOT_FOUND", "Session not found")
+	case errors.Is(err, ErrFactor):
+		httpx.JSONError(c, 401, "TOTP_REQUIRED", "A valid authenticator code is required")
+	case errors.Is(err, ErrStore):
+		httpx.JSONError(c, 503, "UNAVAILABLE", "Session storage unavailable")
 	case errors.Is(err, ErrUnauthorized):
 		httpx.JSONError(c, 401, "UNAUTHORIZED", "Invalid credentials, token or session")
 	case errors.Is(err, ErrForbidden):
 		httpx.JSONError(c, 403, "FORBIDDEN", "Access denied")
 	case errors.Is(err, users.ErrEmailConflict):
-		httpx.JSONError(c, 409, "CONFLICT", "Email unavailable")
+		httpx.JSONError(c, 409, "CONFLICT", "A user with this email already exists")
 	case errors.Is(err, ErrInvalid), errors.Is(err, users.ErrInvalidInput):
-		httpx.JSONError(c, 400, "VALIDATION_ERROR", "Invalid request")
+		httpx.JSONError(c, 400, "VALIDATION_ERROR", "Request validation failed")
 	case errors.Is(err, ErrUnavailable):
 		httpx.JSONError(c, 503, "UNAVAILABLE", "Email delivery is disabled")
 	default:
@@ -51,7 +62,7 @@ func (h *Handler) Require(c *gin.Context) {
 			return
 		}
 	}
-	id, err := h.svc.Authenticate(c.Request.Context(), raw)
+	id, err := h.svc.authenticate(c.Request.Context(), raw, c.Request.Method == "GET" && c.FullPath() == "/api/auth/me")
 	if err != nil {
 		fail(c, err)
 		return
@@ -78,6 +89,7 @@ func (h *Handler) RegisterRoutes(api *gin.RouterGroup) {
 	g.POST("/request-verification", h.requestVerification)
 	g.POST("/verify-email", h.verify)
 	private := g.Group("", h.Require)
+	h.extraRoutes(g, private)
 	private.GET("/me", h.me)
 	private.PATCH("/me", h.update)
 	private.POST("/change-password", h.change)
@@ -87,7 +99,7 @@ func (h *Handler) RegisterRoutes(api *gin.RouterGroup) {
 
 func (h *Handler) setCookies(c *gin.Context, t Tokens) {
 	c.SetSameSite(http.SameSiteStrictMode)
-	access, refresh := int(AccessTTL.Seconds()), int(RefreshTTL.Seconds())
+	access, refresh := t.ExpiresIn, t.RefreshSeconds
 	if t.Access == "" {
 		access, refresh = -1, -1
 	}
@@ -102,46 +114,48 @@ func (h *Handler) respond(c *gin.Context, t Tokens, err error) {
 	}
 	if h.cookies {
 		h.setCookies(c, t)
-		c.Status(204)
+		httpx.JSONSuccess(c, 200, Tokens{ExpiresIn: t.ExpiresIn})
 		return
 	}
 	httpx.JSONSuccess(c, 200, t)
 }
 
-// @Summary Register a member
+// @Summary [Public] Register an active user
+// @Description Only email, full_name and password (12-72 bytes) are accepted. Role and is_active cannot be supplied.
 // @Tags Auth
 // @Produce json
 // @Accept json
 // @Param body body RegisterRequest true "JSON request"
-// @Success 201
+// @Success 201 {object} users.UserSuccessResponse
 // @Failure 400 {object} httpx.ErrorResponse
-// @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
 // @Failure 429 {object} httpx.ErrorResponse
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 409 {object} httpx.ErrorResponse
 // @Failure 413 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/register [post]
 func (h *Handler) register(c *gin.Context) {
 	var r RegisterRequest
 	if httpx.DecodeStrictJSON(c, &r) != nil {
 		return
 	}
-	if err := h.svc.Register(c.Request.Context(), r.Email, r.FullName, r.Password); err != nil {
+	user, err := h.svc.Register(c.Request.Context(), r.Email, r.FullName, r.Password)
+	if err != nil {
 		fail(c, err)
 		return
 	}
-	c.Status(201)
+	httpx.JSONSuccess(c, 201, users.NewUserResponse(user))
 }
 
 // @Summary Sign in
+// @Description Bearer mode returns tokens. Cookie mode sets Secure HttpOnly __Host-access and __Host-refresh cookies and returns only expires_in in data.
 // @Tags Auth
 // @Produce json
 // @Accept json
 // @Param body body LoginRequest true "JSON request"
-// @Success 200 {object} TokenResponse
-// @Success 204 "Cookie mode"
+// @Success 200 {object} TokenResponse "Bearer mode includes both tokens. Cookie mode returns only expires_in."
 // @Failure 400 {object} httpx.ErrorResponse
 // @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
@@ -149,23 +163,24 @@ func (h *Handler) register(c *gin.Context) {
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 413 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/login [post]
 func (h *Handler) login(c *gin.Context) {
 	var r LoginRequest
 	if httpx.DecodeStrictJSON(c, &r) != nil {
 		return
 	}
-	t, err := h.svc.Login(c.Request.Context(), r.Email, r.Password)
+	t, err := h.svc.Login(c.Request.Context(), r.Email, r.Password, r.Code, device(c))
 	h.respond(c, t, err)
 }
 
 // @Summary Rotate the refresh token
+// @Description Send refresh_token in JSON in bearer mode. In cookie mode the browser sends __Host-refresh and no JSON body is needed.
 // @Tags Auth
 // @Produce json
 // @Accept json
 // @Param body body RefreshRequest false "JSON request"
-// @Success 200 {object} TokenResponse
-// @Success 204 "Cookie mode"
+// @Success 200 {object} TokenResponse "Bearer mode includes both tokens. Cookie mode returns only expires_in."
 // @Failure 400 {object} httpx.ErrorResponse
 // @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
@@ -173,6 +188,7 @@ func (h *Handler) login(c *gin.Context) {
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 413 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/refresh [post]
 func (h *Handler) refresh(c *gin.Context) {
 	var r RefreshRequest
@@ -185,12 +201,11 @@ func (h *Handler) refresh(c *gin.Context) {
 	h.respond(c, t, err)
 }
 
-// @Summary Read own profile
+// @Summary [Self] Read own profile
 // @Tags Auth
 // @Produce json
 // @Security BearerAuth
 // @Success 200 {object} users.UserSuccessResponse
-// @Failure 400 {object} httpx.ErrorResponse
 // @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
 // @Failure 429 {object} httpx.ErrorResponse
@@ -203,10 +218,10 @@ func (h *Handler) me(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	httpx.JSONSuccess(c, 200, users.UserResponse(u))
+	httpx.JSONSuccess(c, 200, users.NewUserResponse(u))
 }
 
-// @Summary Update own name as member or admin
+// @Summary [Self] Update own name as a user or admin
 // @Tags Auth
 // @Produce json
 // @Security BearerAuth
@@ -220,6 +235,7 @@ func (h *Handler) me(c *gin.Context) {
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 413 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/me [patch]
 func (h *Handler) update(c *gin.Context) {
 	var r ProfileRequest
@@ -231,20 +247,20 @@ func (h *Handler) update(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	httpx.JSONSuccess(c, 200, users.UserResponse(u))
+	httpx.JSONSuccess(c, 200, users.NewUserResponse(u))
 }
 
 // @Summary Revoke this session
 // @Tags Auth
 // @Produce json
 // @Security BearerAuth
-// @Success 204
-// @Failure 400 {object} httpx.ErrorResponse
+// @Success 200 {object} httpx.MessageResponse
 // @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
 // @Failure 429 {object} httpx.ErrorResponse
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/logout [post]
 func (h *Handler) logout(c *gin.Context) { h.end(c, false) }
 
@@ -252,13 +268,13 @@ func (h *Handler) logout(c *gin.Context) { h.end(c, false) }
 // @Tags Auth
 // @Produce json
 // @Security BearerAuth
-// @Success 204
-// @Failure 400 {object} httpx.ErrorResponse
+// @Success 200 {object} httpx.MessageResponse
 // @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
 // @Failure 429 {object} httpx.ErrorResponse
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/logout-all [post]
 func (h *Handler) logoutAll(c *gin.Context) { h.end(c, true) }
 func (h *Handler) end(c *gin.Context, all bool) {
@@ -269,7 +285,7 @@ func (h *Handler) end(c *gin.Context, all bool) {
 	if h.cookies {
 		h.setCookies(c, Tokens{})
 	}
-	c.Status(204)
+	httpx.JSONMessage(c, 200, "Logged out")
 }
 
 // @Summary Change password and revoke all sessions
@@ -278,7 +294,7 @@ func (h *Handler) end(c *gin.Context, all bool) {
 // @Security BearerAuth
 // @Accept json
 // @Param body body ChangeRequest true "JSON request"
-// @Success 204
+// @Success 200 {object} httpx.MessageResponse
 // @Failure 400 {object} httpx.ErrorResponse
 // @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
@@ -286,6 +302,7 @@ func (h *Handler) end(c *gin.Context, all bool) {
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 413 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/change-password [post]
 func (h *Handler) change(c *gin.Context) {
 	var r ChangeRequest
@@ -299,7 +316,7 @@ func (h *Handler) change(c *gin.Context) {
 	if h.cookies {
 		h.setCookies(c, Tokens{})
 	}
-	c.Status(204)
+	httpx.JSONMessage(c, 200, "Password changed")
 }
 
 // @Summary Request a password reset
@@ -307,14 +324,14 @@ func (h *Handler) change(c *gin.Context) {
 // @Produce json
 // @Accept json
 // @Param body body EmailRequest true "JSON request"
-// @Success 202
+// @Success 202 {object} httpx.MessageResponse
 // @Failure 400 {object} httpx.ErrorResponse
-// @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
 // @Failure 429 {object} httpx.ErrorResponse
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 413 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/forgot-password [post]
 func (h *Handler) forgot(c *gin.Context) { h.requestAction(c, "reset") }
 
@@ -323,14 +340,14 @@ func (h *Handler) forgot(c *gin.Context) { h.requestAction(c, "reset") }
 // @Produce json
 // @Accept json
 // @Param body body EmailRequest true "JSON request"
-// @Success 202
+// @Success 202 {object} httpx.MessageResponse
 // @Failure 400 {object} httpx.ErrorResponse
-// @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
 // @Failure 429 {object} httpx.ErrorResponse
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 413 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/request-verification [post]
 func (h *Handler) requestVerification(c *gin.Context) { h.requestAction(c, "verify") }
 func (h *Handler) requestAction(c *gin.Context, purpose string) {
@@ -342,7 +359,7 @@ func (h *Handler) requestAction(c *gin.Context, purpose string) {
 		fail(c, err)
 		return
 	}
-	c.Status(202)
+	httpx.JSONMessage(c, 202, "Request accepted")
 }
 
 // @Summary Set password with a one-time token
@@ -350,7 +367,7 @@ func (h *Handler) requestAction(c *gin.Context, purpose string) {
 // @Produce json
 // @Accept json
 // @Param body body ResetRequest true "JSON request"
-// @Success 204
+// @Success 200 {object} httpx.MessageResponse
 // @Failure 400 {object} httpx.ErrorResponse
 // @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
@@ -358,6 +375,7 @@ func (h *Handler) requestAction(c *gin.Context, purpose string) {
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 413 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/reset-password [post]
 func (h *Handler) reset(c *gin.Context) {
 	var r ResetRequest
@@ -368,7 +386,7 @@ func (h *Handler) reset(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.Status(204)
+	httpx.JSONMessage(c, 200, "Password reset")
 }
 
 // @Summary Verify an email address
@@ -376,7 +394,7 @@ func (h *Handler) reset(c *gin.Context) {
 // @Produce json
 // @Accept json
 // @Param body body VerifyRequest true "JSON request"
-// @Success 204
+// @Success 200 {object} httpx.MessageResponse
 // @Failure 400 {object} httpx.ErrorResponse
 // @Failure 401 {object} httpx.ErrorResponse
 // @Failure 403 {object} httpx.ErrorResponse
@@ -384,6 +402,7 @@ func (h *Handler) reset(c *gin.Context) {
 // @Failure 500 {object} httpx.ErrorResponse
 // @Failure 413 {object} httpx.ErrorResponse
 // @Failure 503 {object} httpx.ErrorResponse
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /auth/verify-email [post]
 func (h *Handler) verify(c *gin.Context) {
 	var r VerifyRequest
@@ -394,5 +413,5 @@ func (h *Handler) verify(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	c.Status(204)
+	httpx.JSONMessage(c, 200, "Email verified")
 }

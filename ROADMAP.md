@@ -34,7 +34,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 
 **Hasil:** developer dapat menguji aturan pengguna tanpa menjalankan server Gin atau PostgreSQL. Perubahan internal tetap kompatibel dengan klien yang menggunakan `/api/users`.
 
-**Bukti verifikasi:** [tes kontrak](internal/modules/users/handler_test.go), [tes service](internal/modules/users/service_test.go), [integrasi transaksi](internal/platform/postgres/integration_test.go), dan [hasil benchmark](docs/phase-1-benchmark.md). Pagination dan validasi masih lokal karena baru digunakan oleh users. Query SQL tidak berubah sehingga regenerasi sqlc tidak diperlukan. Helper transaksi diuji dengan operasi atomik di database uji. CRUD sederhana tetap memakai pool secara langsung.
+**Bukti verifikasi:** [tes kontrak](internal/modules/users/handler_test.go), [tes service](internal/modules/users/service_test.go), [integrasi transaksi](internal/platform/postgres/integration_test.go), dan [benchmark pembacaan](docs/testing.md#postgresql-read-benchmark). Pada pengukuran fase 1, median perubahan waktu per operasi dari enam pasangan sampel sebesar −1,24% belum menunjukkan perbedaan yang konsisten. Pagination dan validasi masih lokal karena baru digunakan oleh users. Query SQL tidak berubah sehingga regenerasi sqlc tidak diperlukan. Helper transaksi diuji dengan operasi atomik di database uji. CRUD sederhana tetap memakai pool secara langsung.
 
 ### 1.1 Kunci perilaku sebelum refactor
 
@@ -69,7 +69,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 
 ### 2.1 Tetapkan kebijakan sebelum menambah endpoint
 
-- [x] Buat matriks akses untuk anonim, `viewer`, `member`, dan `admin` pada setiap operasi. Pisahkan akses profil sendiri dari pengelolaan seluruh pengguna.
+- [x] Buat matriks akses untuk anonim, `user`, dan `admin` pada setiap operasi. Pisahkan akses profil sendiri dari pengelolaan seluruh pengguna.
 - [x] Tentukan perilaku saat auth dimatikan. Usulan untuk production adalah menonaktifkan route terlindungi atau menolak startup jika route tersebut masih terpasang tanpa kebijakan akses.
 - [x] Pisahkan DTO registrasi publik dari pembuatan akun oleh admin. Tolak pengaturan `role` dan `is_active` melalui registrasi atau pembaruan profil biasa.
 - [x] Dokumentasikan cara membuat admin pertama, memigrasikan akun lama tanpa password, dan menangani akun nonaktif atau terhapus.
@@ -81,6 +81,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 - [x] Evaluasi JWT berumur pendek dan refresh token acak yang disimpan dalam bentuk hash. Dokumentasikan masa berlaku, rotasi kunci, dan batas waktu sampai pencabutan efektif.
 - [x] Rotasi refresh token secara atomik. Uji dua refresh paralel, token lama yang dipakai ulang, sesi kedaluwarsa, logout, serta perubahan role saat sesi masih aktif.
 - [x] Tentukan alur verifikasi email dan reset password dengan token sekali pakai. Gunakan pengirim palsu untuk tes dan aktifkan pengiriman nyata hanya jika adapter email tersedia.
+- [x] Selaraskan DTO, Swagger, dan OpenAPI. Uji pembuatan akun oleh admin dengan password opsional, rollback kredensial, login, dan status verifikasi email pada profil, detail, serta daftar pengguna.
 
 ### 2.3 Lindungi batas HTTP
 
@@ -90,6 +91,14 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 - [x] Uji bahwa log, trace, dan pesan error tidak memuat password, token, atau cookie. Perbarui [panduan keamanan](docs/security.md), konfigurasi contoh, dan spesifikasi API.
 
 **Kriteria selesai:** tes positif dan negatif mencakup setiap baris matriks akses. Pengguna biasa tidak bisa menaikkan hak sendiri. Sesi yang dicabut tidak bisa diperbarui. Konfigurasi production yang tidak aman terdeteksi sebelum melayani request terlindungi.
+
+- [x] Satukan schema akhir dalam dua migration awal per modul, [users](migrations/000001_create_users.up.sql) dan [auth](migrations/000002_create_auth.up.sql). Verifikasi kesetaraan schema, rollback, dan pemasangan ulang di PostgreSQL.
+
+### 2.4 Siklus hidup sesi dan autentikasi opsional
+
+- [x] P0 — Bersihkan sesi dan token kedaluwarsa secara bertahap, terapkan retensi sesi yang dicabut dan simpan waktu sesi.
+- [x] P1 — Batasi sesi aktif, tampilkan perangkat, cabut sesi tertentu atau perangkat lain, atur durasi, pindahkan verifikasi ke users dan ukur hasil pembersihan.
+- [x] P2 opsional — Sediakan Redis, sliding expiration, validasi hybrid, login dan penautan Google/GitHub, serta TOTP. Lihat [konfigurasi dan batasan](docs/authentication.md).
 
 <a id="fase-3"></a>
 ## Fase 3 — Pengalaman pengembang

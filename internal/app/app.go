@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/moonrill/go-backend-template/internal/modules/auth"
 	"log/slog"
 	"net/http"
 	"time"
@@ -41,12 +42,20 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			dbPool.Close()
 			logger.Info("database connection pool closed")
 		}()
-		if cfg.Security.Enabled {
+		if cfg.Security.Enabled || !cfg.Restricted() {
 			check, cancel := context.WithTimeout(ctx, cfg.Database.ConnectTimeout)
-			_, err = dbPool.Exec(check, "SELECT 1 FROM auth_credentials,auth_sessions,auth_actions LIMIT 0")
+			query := "SELECT email_verified_at FROM users LIMIT 0"
+			if cfg.Security.Enabled {
+				query = "SELECT users.email_verified_at,users.auth_version,auth_sessions.user_agent FROM users,auth_credentials,auth_sessions,auth_actions,auth_accounts,auth_factors,auth_flows LIMIT 0"
+			}
+			_, err = dbPool.Exec(check, query)
+			var rolesReady bool
+			if err == nil {
+				err = dbPool.QueryRow(check, `SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'users'::regclass AND conname = 'users_role_admin_user_check' AND convalidated)`).Scan(&rolesReady)
+			}
 			cancel()
-			if err != nil {
-				return errors.New("auth schema unavailable, apply migrations before startup")
+			if err != nil || !rolesReady {
+				return errors.New("users or auth schema unavailable, check the migration baseline in docs/database.md before startup")
 			}
 		}
 		deps.DB = dbPool
@@ -90,6 +99,10 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return fmt.Errorf("server initialization failed: %w", err)
 	}
 
+	if cfg.Security.Enabled && cfg.Security.Auth.Cleanup {
+		stop := auth.StartCleanup(ctx, deps.DB, cfg.Security.Auth, logger)
+		defer stop()
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("http server starting", "port", cfg.Port, "environment", cfg.Environment)

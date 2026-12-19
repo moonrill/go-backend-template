@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Swagger UI</title>
+  <link rel="stylesheet" href="./swagger-ui.css">
+  <link rel="icon" href="./favicon-32x32.png">
+  <style>body { margin: 0; background: #fafafa; }</style>
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="./swagger-ui-bundle.js"></script>
+  <script src="./swagger-ui-standalone-preset.js"></script>
+  <script>
+    window.ui = SwaggerUIBundle({
+      url: "./doc.json",
+      dom_id: "#swagger-ui",
+      validatorUrl: null,
+      persistAuthorization: false,
+      presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+      plugins: [SwaggerUIBundle.plugins.DownloadUrl],
+      layout: "StandaloneLayout",
+      docExpansion: "list",
+      deepLinking: true,
+      defaultModelsExpandDepth: 1,
+      showMutatedRequest: true,
+      requestInterceptor(request) {
+        // Swagger 2 models BearerAuth as an API key, so it sends the input verbatim.
+        const headers = request.headers || {};
+        const key = Object.keys(headers).find(name => name.toLowerCase() === "authorization");
+        if (key) {
+          const token = headers[key].trim().replace(/^Bearer(?:\s+|$)/i, "");
+          if (!token) delete headers[key];
+          else if (!/\s/.test(token)) headers[key] = "Bearer " + token;
+        }
+        return request;
+      }
+    });
+  </script>
+</body>
+</html>

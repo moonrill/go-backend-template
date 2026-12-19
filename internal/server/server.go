@@ -1,6 +1,7 @@
 package server
 
 import (
+	_ "embed"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,10 +12,14 @@ import (
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/middleware"
 	"github.com/moonrill/go-backend-template/internal/platform/observability"
+	"github.com/moonrill/go-backend-template/internal/shared/httpx"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 )
+
+//go:embed swagger.html
+var swaggerIndex []byte
 
 func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []observability.ReadinessCheck, register func(*gin.RouterGroup), limit gin.HandlerFunc) (*http.Server, error) {
 	switch cfg.GinMode {
@@ -36,6 +41,11 @@ func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []obs
 	}
 
 	router := gin.New()
+	router.HandleMethodNotAllowed = true
+	router.NoRoute(func(c *gin.Context) { httpx.JSONError(c, http.StatusNotFound, "NOT_FOUND", "Route not found") })
+	router.NoMethod(func(c *gin.Context) {
+		httpx.JSONError(c, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+	})
 	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}
@@ -95,7 +105,14 @@ func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []obs
 		ops.GET("/swagger", func(c *gin.Context) {
 			c.Redirect(http.StatusMovedPermanently, "/api/swagger/index.html")
 		})
-		ops.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+		assets := ginSwagger.WrapHandler(swaggerFiles.Handler)
+		ops.GET("/swagger/*any", func(c *gin.Context) {
+			if c.Param("any") == "/index.html" {
+				c.Data(http.StatusOK, "text/html; charset=utf-8", swaggerIndex)
+				return
+			}
+			assets(c)
+		})
 	}
 
 	return &http.Server{

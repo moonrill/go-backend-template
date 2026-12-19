@@ -4,25 +4,39 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres/sqlc"
 )
 
 type PostgresRepository struct {
+	pool    *pgxpool.Pool
 	queries *sqlc.Queries
 }
 
-func NewRepository(db sqlc.DBTX) *PostgresRepository {
+func NewRepository(db *pgxpool.Pool) *PostgresRepository {
 	return &PostgresRepository{
-		queries: sqlc.New(db),
+		pool: db, queries: sqlc.New(db),
 	}
 }
 
-func (r *PostgresRepository) Create(ctx context.Context, arg User) (User, error) {
-	u, err := r.queries.CreateUser(ctx, sqlc.CreateUserParams{
-		Email: arg.Email, FullName: arg.FullName,
-		Role: arg.Role, IsActive: arg.IsActive,
-	})
+func (r *PostgresRepository) Create(ctx context.Context, arg User, hash string) (User, error) {
+	params := sqlc.CreateUserParams{Email: arg.Email, FullName: arg.FullName, Role: arg.Role, IsActive: arg.IsActive}
+	var u sqlc.User
+	var err error
+	if hash == "" {
+		u, err = r.queries.CreateUser(ctx, params)
+	} else {
+		err = postgres.WithQueries(ctx, r.pool, func(ctx context.Context, q *sqlc.Queries) error {
+			created, err := q.CreateUser(ctx, params)
+			if err != nil {
+				return err
+			}
+			u = created
+			return q.CreateUserCredential(ctx, sqlc.CreateUserCredentialParams{UserID: u.ID, PasswordHash: hash})
+		})
+	}
 	if err != nil {
 		if postgres.IsUniqueViolation(err) {
 			return User{}, fmt.Errorf("%w: %w", ErrEmailConflict, err)
@@ -107,7 +121,7 @@ func (r *PostgresRepository) Delete(ctx context.Context, id string) error {
 
 func fromRow(u sqlc.User) User {
 	return User{
-		ID:        u.ID,
+		ID: u.ID, EmailVerifiedAt: u.EmailVerifiedAt,
 		Email:     u.Email,
 		FullName:  u.FullName,
 		Role:      u.Role,

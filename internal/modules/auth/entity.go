@@ -2,13 +2,17 @@ package auth
 
 import "time"
 
-const AccessTTL = 10 * time.Minute
-const RefreshTTL = 30 * 24 * time.Hour
-
-type Identity struct{ ID, Session, Role string }
-type Account struct{ ID, Hash string }
+type Identity struct {
+	ID, Session, Role string
+	Expires           time.Time
+}
+type Account struct {
+	ID, Hash          string
+	Provider, Subject string
+}
 type Tokens struct {
-	Access    string `json:"access_token"`
-	Refresh   string `json:"refresh_token"`
-	ExpiresIn int    `json:"expires_in"`
+	RefreshSeconds int    `json:"-"`
+	Access         string `json:"access_token,omitempty" example:"eyJhbGciOiJIUzI1NiJ9.example.signature"`
+	Refresh        string `json:"refresh_token,omitempty" minLength:"43" maxLength:"43" example:"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"`
+	ExpiresIn      int    `json:"expires_in" example:"600" validate:"required"`
 }

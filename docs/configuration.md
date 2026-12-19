@@ -1,6 +1,10 @@
 # Configuration
 
-The application reads environment variables and automatically loads a local `.env` file if present (existing shell environment variables take precedence over `.env`). Copy `.env.example` to `.env` for local development.
+The application reads environment variables and automatically loads a local `.env` file if present (existing shell environment variables take precedence over `.env`). For a new project, copy [the minimal example](../.env.example) to `.env`. Keep existing credentials when upgrading. The API starts without external services by default.
+
+Use [the full example](../.env.full.example) as a reference. Only copy settings you need into `.env`. Omitted keys use the defaults below. The examples include local service addresses, while the table describes the Go defaults. For example, MinIO uses TLS by default and the example disables it for a local endpoint.
+
+Set `GRAFANA_ADMIN_PASSWORD` before starting the optional monitoring profile. Grafana refuses to start with an empty password. Compose service credentials and ports are separate from the client URLs used by Go.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -15,6 +19,22 @@ The application reads environment variables and automatically loads a local `.en
 | AUTH_ENABLED | false | Requires PostgreSQL, migration 000002 and a JWT secret. See [authentication](authentication.md). |
 | AUTH_JWT_SECRET | empty | Independent random signing secret, at least 32 bytes |
 | AUTH_COOKIES | false | Use secure cookies instead of Bearer tokens |
+| AUTH_ACCESS_TTL | 10m | Access JWT lifetime, from 1s to 1h |
+| AUTH_REFRESH_TTL | 720h | Session lifetime, longer than the access lifetime |
+| AUTH_MAX_SESSIONS_PER_USER | 5 | Active sessions per user, from 1 to 100 |
+| AUTH_CLEANUP_ENABLED | true | Run cleanup when authentication is enabled |
+| AUTH_CLEANUP_INTERVAL | 1h | Time between runs, at least 1s |
+| AUTH_CLEANUP_BATCH_SIZE | 1000 | Rows per transaction, from 1 to 10000 |
+| AUTH_REVOKED_SESSION_RETENTION | 168h | Retention for revoked PostgreSQL sessions |
+| AUTH_SESSION_STORE | postgres | postgres or redis (requires REDIS_ENABLED) |
+| AUTH_VALIDATION_MODE | strict | strict or hybrid for profile reads |
+| AUTH_SLIDING | false | Renew session expiry on refresh |
+| AUTH_TOTP_ENABLED | false | Enable authenticator apps |
+| AUTH_TOTP_KEY | empty | Independent 32-byte key encoded as hex |
+| AUTH_GOOGLE_ENABLED / AUTH_GITHUB_ENABLED | false | Enable each provider independently |
+| AUTH_GOOGLE_CLIENT_ID / AUTH_GITHUB_CLIENT_ID | empty | Provider client ID |
+| AUTH_GOOGLE_CLIENT_SECRET / AUTH_GITHUB_CLIENT_SECRET | empty | Provider client secret |
+| AUTH_GOOGLE_REDIRECT_URL / AUTH_GITHUB_REDIRECT_URL | empty | Registered callback URL. See [authentication](authentication.md). |
 | CORS_ORIGINS | empty | Comma-separated exact origins. Required for cookies |
 | REQUEST_TIMEOUT | 8s | Request context deadline |
 | REQUESTS_PER_MINUTE | 300 | Per-IP application limit |
@@ -58,6 +78,18 @@ The application reads environment variables and automatically loads a local `.en
 | `OTEL_TRACES_SAMPLER` | `parentbased_traceidratio` | Sampler type (`always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`) |
 | `OTEL_TRACES_SAMPLER_ARG` | `1.0` | Sampler ratio argument between `0.0` and `1.0` |
 | `OTEL_RESOURCE_ATTRIBUTES` | *(empty)* | Custom resource attributes (comma-separated `key=value`) |
+
+## Docker Compose overrides
+
+| Variables | Compose defaults |
+|---|---|
+| POSTGRES_USER, POSTGRES_DB, POSTGRES_PORT | app, app, 5432 |
+| POSTGRES_PASSWORD | Local development password in compose.yaml |
+| REDIS_PORT | 6379 |
+| MINIO_PORT, MINIO_CONSOLE_PORT | 9000, 9001 |
+| MINIO_ROOT_USER, MINIO_ROOT_PASSWORD | Local development credentials in compose.yaml |
+| GRAFANA_ADMIN_USER, GRAFANA_PORT | admin, 3000 |
+| GRAFANA_ADMIN_PASSWORD | Required only for Grafana |
 
 Invalid values for booleans, integers, durations, ports, environment names, log levels, database URLs, Redis URLs, MinIO endpoints/buckets, tracing protocols/samplers, or trusted proxy entries return an explicit startup error rather than silently falling back to defaults.
 

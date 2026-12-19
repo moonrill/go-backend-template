@@ -23,6 +23,267 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/auth/2fa/disable": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires AUTH_TOTP_ENABLED.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Disable TOTP and revoke sessions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Send 1 with an allowed Origin for cookies.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.CodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/2fa/enable": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires AUTH_TOTP_ENABLED.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Confirm enrollment and revoke sessions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Send 1 with an allowed Origin for cookies.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.CodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/2fa/setup": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requires AUTH_TOTP_ENABLED.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Prepare TOTP enrollment using current password",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Send 1 with an allowed Origin for cookies.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.SetupRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/auth.EnrollmentResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/change-password": {
             "post": {
                 "security": [
@@ -49,11 +310,20 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/auth.ChangeRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
-                    "204": {
-                        "description": "No Content"
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
                     },
                     "400": {
                         "description": "Bad Request",
@@ -121,20 +391,23 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/auth.EmailRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
                     "202": {
-                        "description": "Accepted"
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
                     },
                     "400": {
                         "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/httpx.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
@@ -174,6 +447,7 @@ const docTemplate = `{
         },
         "/auth/login": {
             "post": {
+                "description": "Bearer mode returns tokens. Cookie mode sets Secure HttpOnly __Host-access and __Host-refresh cookies and returns only expires_in in data.",
                 "consumes": [
                     "application/json"
                 ],
@@ -193,17 +467,20 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/auth.LoginRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Bearer mode includes both tokens. Cookie mode returns only expires_in.",
                         "schema": {
                             "$ref": "#/definitions/auth.TokenResponse"
                         }
-                    },
-                    "204": {
-                        "description": "Cookie mode"
                     },
                     "400": {
                         "description": "Bad Request",
@@ -264,14 +541,19 @@ const docTemplate = `{
                     "Auth"
                 ],
                 "summary": "Revoke this session",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    }
+                ],
                 "responses": {
-                    "204": {
-                        "description": "No Content"
-                    },
-                    "400": {
-                        "description": "Bad Request",
+                    "200": {
+                        "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/httpx.ErrorResponse"
+                            "$ref": "#/definitions/httpx.MessageResponse"
                         }
                     },
                     "401": {
@@ -321,9 +603,82 @@ const docTemplate = `{
                     "Auth"
                 ],
                 "summary": "Revoke all sessions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    }
+                ],
                 "responses": {
-                    "204": {
-                        "description": "No Content"
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/logout-others": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Revoke other sessions",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Send 1 with an allowed Origin for cookies.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
                     },
                     "400": {
                         "description": "Bad Request",
@@ -377,18 +732,12 @@ const docTemplate = `{
                 "tags": [
                     "Auth"
                 ],
-                "summary": "Read own profile",
+                "summary": "[Self] Read own profile",
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/users.UserSuccessResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/httpx.ErrorResponse"
                         }
                     },
                     "401": {
@@ -438,7 +787,7 @@ const docTemplate = `{
                 "tags": [
                     "Auth"
                 ],
-                "summary": "Update own name as member or admin",
+                "summary": "[Self] Update own name as a user or admin",
                 "parameters": [
                     {
                         "description": "JSON request",
@@ -448,6 +797,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/auth.ProfileRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -502,8 +857,367 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/oauth/{provider}/finish": {
+            "post": {
+                "description": "Optional provider. Keep the verifier private and validate state before submitting the callback.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Exchange an OAuth code for a session",
+                "parameters": [
+                    {
+                        "enum": [
+                            "google",
+                            "github"
+                        ],
+                        "type": "string",
+                        "description": "Provider",
+                        "name": "provider",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Send 1 with an allowed Origin for cookies.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.OAuthRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/auth.TokenResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/oauth/{provider}/link/finish": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Optional provider. Keep the verifier private and validate state before submitting the callback.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Link provider with matching verified email",
+                "parameters": [
+                    {
+                        "enum": [
+                            "google",
+                            "github"
+                        ],
+                        "type": "string",
+                        "description": "Provider",
+                        "name": "provider",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Send 1 with an allowed Origin for cookies.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Request",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/auth.OAuthRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/oauth/{provider}/link/start": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Optional provider. Keep the verifier private and validate state before submitting the callback.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Start linking a provider",
+                "parameters": [
+                    {
+                        "enum": [
+                            "google",
+                            "github"
+                        ],
+                        "type": "string",
+                        "description": "Provider",
+                        "name": "provider",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Send 1 with an allowed Origin for cookies.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/auth.AuthorizationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/oauth/{provider}/start": {
+            "post": {
+                "description": "Optional provider. Keep the verifier private and validate state before submitting the callback.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Start OAuth login with PKCE",
+                "parameters": [
+                    {
+                        "enum": [
+                            "google",
+                            "github"
+                        ],
+                        "type": "string",
+                        "description": "Provider",
+                        "name": "provider",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Send 1 with an allowed Origin for cookies.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/auth.AuthorizationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/refresh": {
             "post": {
+                "description": "Send refresh_token in JSON in bearer mode. In cookie mode the browser sends __Host-refresh and no JSON body is needed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -522,17 +1236,20 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/auth.RefreshRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK",
+                        "description": "Bearer mode includes both tokens. Cookie mode returns only expires_in.",
                         "schema": {
                             "$ref": "#/definitions/auth.TokenResponse"
                         }
-                    },
-                    "204": {
-                        "description": "Cookie mode"
                     },
                     "400": {
                         "description": "Bad Request",
@@ -581,6 +1298,7 @@ const docTemplate = `{
         },
         "/auth/register": {
             "post": {
+                "description": "Only email, full_name and password (12-72 bytes) are accepted. Role and is_active cannot be supplied.",
                 "consumes": [
                     "application/json"
                 ],
@@ -590,7 +1308,7 @@ const docTemplate = `{
                 "tags": [
                     "Auth"
                 ],
-                "summary": "Register a member",
+                "summary": "[Public] Register an active user",
                 "parameters": [
                     {
                         "description": "JSON request",
@@ -600,20 +1318,23 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/auth.RegisterRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
                     "201": {
-                        "description": "Created"
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/users.UserSuccessResponse"
+                        }
                     },
                     "400": {
                         "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/httpx.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
@@ -678,20 +1399,23 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/auth.EmailRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
                     "202": {
-                        "description": "Accepted"
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
                     },
                     "400": {
                         "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/httpx.ErrorResponse"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
@@ -750,11 +1474,20 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/auth.ResetRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
-                    "204": {
-                        "description": "No Content"
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
                     },
                     "400": {
                         "description": "Bad Request",
@@ -801,6 +1534,148 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/sessions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "List active sessions",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/auth.SessionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/sessions/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Auth"
+                ],
+                "summary": "Revoke your session by ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Session UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Send 1 with an allowed Origin for cookies.",
+                        "name": "X-CSRF",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/verify-email": {
             "post": {
                 "consumes": [
@@ -822,11 +1697,20 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/auth.VerifyRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
-                    "204": {
-                        "description": "No Content"
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
                     },
                     "400": {
                         "description": "Bad Request",
@@ -933,7 +1817,7 @@ const docTemplate = `{
                 "tags": [
                     "Users"
                 ],
-                "summary": "List users",
+                "summary": "[Admin] List users",
                 "parameters": [
                     {
                         "minimum": 1,
@@ -955,8 +1839,7 @@ const docTemplate = `{
                     {
                         "enum": [
                             "admin",
-                            "member",
-                            "viewer"
+                            "user"
                         ],
                         "type": "string",
                         "description": "Filter by user role",
@@ -970,6 +1853,7 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "maxLength": 100,
                         "type": "string",
                         "description": "Search query matching full name or email (max 100 characters)",
                         "name": "search",
@@ -1035,6 +1919,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Rate limit service unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -1044,7 +1934,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a new user record.",
+                "description": "Admin only with authentication enabled. Optional password (12-72 bytes) enables immediate login for active accounts. Omit for reset-based enrollment.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1054,7 +1944,7 @@ const docTemplate = `{
                 "tags": [
                     "Users"
                 ],
-                "summary": "Create a user",
+                "summary": "[Admin] Create a user",
                 "parameters": [
                     {
                         "description": "User creation payload",
@@ -1064,6 +1954,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/users.CreateUserRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -1114,6 +2010,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Rate limit service unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -1132,7 +2034,7 @@ const docTemplate = `{
                 "tags": [
                     "Users"
                 ],
-                "summary": "Get user by ID",
+                "summary": "[Admin] Get user by ID",
                 "parameters": [
                     {
                         "type": "string",
@@ -1185,6 +2087,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Rate limit service unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -1194,14 +2102,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Deletes a user record by UUID.",
+                "description": "Soft-deletes a user by UUID and revokes sessions.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Users"
                 ],
-                "summary": "Delete a user",
+                "summary": "[Admin] Delete a user",
                 "parameters": [
                     {
                         "type": "string",
@@ -1210,11 +2118,20 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
-                    "204": {
-                        "description": "User deleted successfully"
+                    "200": {
+                        "description": "User deleted successfully",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.MessageResponse"
+                        }
                     },
                     "400": {
                         "description": "Invalid UUID format",
@@ -1251,6 +2168,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Rate limit service unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -1260,7 +2183,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Partially updates an existing user record. At least one field must be provided.",
+                "description": "Partially updates an existing user record. At least one non-null field is required. Changing email clears verification and revokes sessions. Password changes use the auth endpoints.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1270,7 +2193,7 @@ const docTemplate = `{
                 "tags": [
                     "Users"
                 ],
-                "summary": "Update a user",
+                "summary": "[Admin] Update a user",
                 "parameters": [
                     {
                         "type": "string",
@@ -1288,6 +2211,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/users.UpdateUserRequest"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cookie mode only. Send 1 from an allowed Origin.",
+                        "name": "X-CSRF",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -1344,119 +2273,392 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/httpx.ErrorResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Rate limit service unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/httpx.ErrorResponse"
+                        }
                     }
                 }
             }
         }
     },
     "definitions": {
-        "auth.ChangeRequest": {
+        "auth.Authorization": {
             "type": "object",
+            "required": [
+                "authorization_url",
+                "state",
+                "verifier"
+            ],
             "properties": {
-                "current_password": {
+                "authorization_url": {
                     "type": "string"
                 },
-                "new_password": {
-                    "type": "string"
-                }
-            }
-        },
-        "auth.EmailRequest": {
-            "type": "object",
-            "properties": {
-                "email": {
-                    "type": "string"
-                }
-            }
-        },
-        "auth.LoginRequest": {
-            "type": "object",
-            "properties": {
-                "email": {
+                "state": {
                     "type": "string"
                 },
-                "password": {
+                "verifier": {
                     "type": "string"
                 }
             }
         },
-        "auth.ProfileRequest": {
+        "auth.AuthorizationResponse": {
             "type": "object",
-            "properties": {
-                "full_name": {
-                    "type": "string"
-                }
-            }
-        },
-        "auth.RefreshRequest": {
-            "type": "object",
-            "properties": {
-                "refresh_token": {
-                    "type": "string"
-                }
-            }
-        },
-        "auth.RegisterRequest": {
-            "type": "object",
-            "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "full_name": {
-                    "type": "string"
-                },
-                "password": {
-                    "type": "string"
-                }
-            }
-        },
-        "auth.ResetRequest": {
-            "type": "object",
-            "properties": {
-                "new_password": {
-                    "type": "string"
-                },
-                "token": {
-                    "type": "string"
-                }
-            }
-        },
-        "auth.TokenResponse": {
-            "type": "object",
+            "required": [
+                "data",
+                "success"
+            ],
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/auth.Tokens"
+                    "$ref": "#/definitions/auth.Authorization"
                 },
                 "success": {
                     "type": "boolean"
                 }
             }
         },
+        "auth.ChangeRequest": {
+            "type": "object",
+            "required": [
+                "current_password",
+                "new_password"
+            ],
+            "properties": {
+                "current_password": {
+                    "description": "Password must be 12-72 UTF-8 bytes.",
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 72,
+                    "x-maxbytes": "72",
+                    "x-minbytes": "12",
+                    "example": "ExamplePassword123!"
+                },
+                "new_password": {
+                    "description": "Password must be 12-72 UTF-8 bytes.",
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 72,
+                    "x-maxbytes": "72",
+                    "x-minbytes": "12",
+                    "example": "NewPassword456!"
+                }
+            }
+        },
+        "auth.CodeRequest": {
+            "type": "object",
+            "required": [
+                "totp_code"
+            ],
+            "properties": {
+                "totp_code": {
+                    "type": "string"
+                }
+            }
+        },
+        "auth.EmailRequest": {
+            "type": "object",
+            "required": [
+                "email"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255,
+                    "example": "jane@example.com"
+                }
+            }
+        },
+        "auth.Enrollment": {
+            "type": "object",
+            "required": [
+                "otpauth_uri"
+            ],
+            "properties": {
+                "otpauth_uri": {
+                    "type": "string"
+                }
+            }
+        },
+        "auth.EnrollmentResponse": {
+            "type": "object",
+            "required": [
+                "data",
+                "success"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/auth.Enrollment"
+                },
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "auth.LoginRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "password"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255,
+                    "example": "jane@example.com"
+                },
+                "password": {
+                    "description": "Password must be 12-72 UTF-8 bytes.",
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 72,
+                    "x-maxbytes": "72",
+                    "x-minbytes": "12",
+                    "example": "ExamplePassword123!"
+                },
+                "totp_code": {
+                    "type": "string"
+                }
+            }
+        },
+        "auth.OAuthRequest": {
+            "type": "object",
+            "required": [
+                "code",
+                "state",
+                "verifier"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "totp_code": {
+                    "type": "string"
+                },
+                "verifier": {
+                    "type": "string"
+                }
+            }
+        },
+        "auth.ProfileRequest": {
+            "type": "object",
+            "required": [
+                "full_name"
+            ],
+            "properties": {
+                "full_name": {
+                    "type": "string",
+                    "maxLength": 150,
+                    "minLength": 2,
+                    "example": "Jane Doe"
+                }
+            }
+        },
+        "auth.RefreshRequest": {
+            "type": "object",
+            "required": [
+                "refresh_token"
+            ],
+            "properties": {
+                "refresh_token": {
+                    "type": "string",
+                    "maxLength": 43,
+                    "minLength": 43,
+                    "example": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+                }
+            }
+        },
+        "auth.RegisterRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "full_name",
+                "password"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255,
+                    "example": "jane@example.com"
+                },
+                "full_name": {
+                    "type": "string",
+                    "maxLength": 150,
+                    "minLength": 2,
+                    "example": "Jane Doe"
+                },
+                "password": {
+                    "description": "Password must be 12-72 UTF-8 bytes.",
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 72,
+                    "x-maxbytes": "72",
+                    "x-minbytes": "12",
+                    "example": "ExamplePassword123!"
+                }
+            }
+        },
+        "auth.ResetRequest": {
+            "type": "object",
+            "required": [
+                "new_password",
+                "token"
+            ],
+            "properties": {
+                "new_password": {
+                    "description": "Password must be 12-72 UTF-8 bytes.",
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 72,
+                    "x-maxbytes": "72",
+                    "x-minbytes": "12",
+                    "example": "NewPassword456!"
+                },
+                "token": {
+                    "type": "string",
+                    "maxLength": 43,
+                    "minLength": 43,
+                    "example": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                }
+            }
+        },
+        "auth.Session": {
+            "type": "object",
+            "required": [
+                "created_at",
+                "current",
+                "expires_at",
+                "id",
+                "ip_address",
+                "updated_at",
+                "user_agent"
+            ],
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "current": {
+                    "type": "boolean"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "ip_address": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "user_agent": {
+                    "type": "string"
+                }
+            }
+        },
+        "auth.SessionResponse": {
+            "type": "object",
+            "required": [
+                "data",
+                "success"
+            ],
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/auth.Session"
+                    }
+                },
+                "success": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "auth.SetupRequest": {
+            "type": "object",
+            "required": [
+                "password"
+            ],
+            "properties": {
+                "password": {
+                    "type": "string"
+                }
+            }
+        },
+        "auth.TokenResponse": {
+            "type": "object",
+            "required": [
+                "data",
+                "success"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/auth.Tokens"
+                },
+                "success": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
         "auth.Tokens": {
             "type": "object",
+            "required": [
+                "expires_in"
+            ],
             "properties": {
                 "access_token": {
-                    "type": "string"
+                    "type": "string",
+                    "example": "eyJhbGciOiJIUzI1NiJ9.example.signature"
                 },
                 "expires_in": {
-                    "type": "integer"
+                    "type": "integer",
+                    "example": 600
                 },
                 "refresh_token": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 43,
+                    "minLength": 43,
+                    "example": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
                 }
             }
         },
         "auth.VerifyRequest": {
             "type": "object",
+            "required": [
+                "token"
+            ],
             "properties": {
                 "token": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 43,
+                    "minLength": 43,
+                    "example": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
                 }
             }
         },
         "httpx.ErrorInfo": {
             "type": "object",
+            "required": [
+                "code",
+                "message",
+                "request_id"
+            ],
             "properties": {
+                "checks": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "code": {
                     "type": "string",
                     "example": "VALIDATION_ERROR"
@@ -1479,6 +2681,10 @@ const docTemplate = `{
         },
         "httpx.ErrorResponse": {
             "type": "object",
+            "required": [
+                "error",
+                "success"
+            ],
             "properties": {
                 "error": {
                     "$ref": "#/definitions/httpx.ErrorInfo"
@@ -1491,6 +2697,10 @@ const docTemplate = `{
         },
         "httpx.FieldError": {
             "type": "object",
+            "required": [
+                "field",
+                "message"
+            ],
             "properties": {
                 "field": {
                     "type": "string",
@@ -1504,6 +2714,9 @@ const docTemplate = `{
         },
         "httpx.HealthData": {
             "type": "object",
+            "required": [
+                "status"
+            ],
             "properties": {
                 "checks": {
                     "type": "object",
@@ -1519,6 +2732,10 @@ const docTemplate = `{
         },
         "httpx.HealthResponse": {
             "type": "object",
+            "required": [
+                "data",
+                "success"
+            ],
             "properties": {
                 "data": {
                     "$ref": "#/definitions/httpx.HealthData"
@@ -1529,8 +2746,42 @@ const docTemplate = `{
                 }
             }
         },
+        "httpx.MessageData": {
+            "type": "object",
+            "required": [
+                "message"
+            ],
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "example": "Request accepted"
+                }
+            }
+        },
+        "httpx.MessageResponse": {
+            "type": "object",
+            "required": [
+                "data",
+                "success"
+            ],
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/httpx.MessageData"
+                },
+                "success": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
         "httpx.PageMeta": {
             "type": "object",
+            "required": [
+                "page",
+                "page_size",
+                "total_items",
+                "total_pages"
+            ],
             "properties": {
                 "page": {
                     "type": "integer"
@@ -1548,18 +2799,45 @@ const docTemplate = `{
         },
         "users.CreateUserRequest": {
             "type": "object",
+            "required": [
+                "email",
+                "full_name"
+            ],
             "properties": {
                 "email": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255,
+                    "example": "jane@example.com"
                 },
                 "full_name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 150,
+                    "minLength": 2,
+                    "example": "Jane Doe"
                 },
                 "is_active": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "default": true,
+                    "example": true
+                },
+                "password": {
+                    "description": "Optional initial password (12-72 bytes) for admin creation only. Omit for email enrollment.",
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 72,
+                    "x-maxbytes": "72",
+                    "x-minbytes": "12",
+                    "example": "ExamplePassword123!"
                 },
                 "role": {
-                    "type": "string"
+                    "type": "string",
+                    "default": "user",
+                    "enum": [
+                        "admin",
+                        "user"
+                    ],
+                    "example": "user"
                 }
             }
         },
@@ -1567,21 +2845,38 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "email": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 255,
+                    "example": "jane@example.com"
                 },
                 "full_name": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 150,
+                    "minLength": 2,
+                    "example": "Jane Doe"
                 },
                 "is_active": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "example": true
                 },
                 "role": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                        "admin",
+                        "user"
+                    ],
+                    "example": "user"
                 }
             }
         },
         "users.UserListResponse": {
             "type": "object",
+            "required": [
+                "data",
+                "meta",
+                "success"
+            ],
             "properties": {
                 "data": {
                     "type": "array",
@@ -1600,21 +2895,49 @@ const docTemplate = `{
         },
         "users.UserResponse": {
             "type": "object",
+            "required": [
+                "created_at",
+                "email",
+                "email_verified",
+                "email_verified_at",
+                "full_name",
+                "id",
+                "is_active",
+                "role",
+                "updated_at"
+            ],
             "properties": {
                 "created_at": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date-time",
+                    "example": "2026-12-19T10:00:00Z"
                 },
                 "email": {
                     "type": "string",
-                    "example": "user@example.com"
+                    "format": "email",
+                    "maxLength": 255,
+                    "example": "jane@example.com"
+                },
+                "email_verified": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "email_verified_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "x-nullable": true,
+                    "example": "2026-12-19T10:05:00Z"
                 },
                 "full_name": {
                     "type": "string",
+                    "maxLength": 150,
+                    "minLength": 2,
                     "example": "Jane Doe"
                 },
                 "id": {
                     "type": "string",
-                    "example": "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                    "format": "uuid",
+                    "example": "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
                 },
                 "is_active": {
                     "type": "boolean",
@@ -1622,15 +2945,25 @@ const docTemplate = `{
                 },
                 "role": {
                     "type": "string",
-                    "example": "member"
+                    "enum": [
+                        "admin",
+                        "user"
+                    ],
+                    "example": "user"
                 },
                 "updated_at": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "date-time",
+                    "example": "2026-12-19T10:05:00Z"
                 }
             }
         },
         "users.UserSuccessResponse": {
             "type": "object",
+            "required": [
+                "data",
+                "success"
+            ],
             "properties": {
                 "data": {
                     "$ref": "#/definitions/users.UserResponse"
@@ -1644,7 +2977,7 @@ const docTemplate = `{
     },
     "securityDefinitions": {
         "BearerAuth": {
-            "description": "Use Bearer followed by a space and the access token.",
+            "description": "Paste only the access_token from login. This Swagger UI adds the Bearer prefix automatically.",
             "type": "apiKey",
             "name": "Authorization",
             "in": "header"
@@ -1659,7 +2992,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/api",
 	Schemes:          []string{"http", "https"},
 	Title:            "Go Backend Template API",
-	Description:      "Lightweight, modular Go REST API starter built with Gin, PostgreSQL, Redis, MinIO, and OpenTelemetry.",
+	Description:      "Lightweight, modular Go REST API starter built with Gin, PostgreSQL, Redis, MinIO, and OpenTelemetry.\nUsers management requires admin access when auth is enabled. Public registration always creates a user. Without auth, user management is available only in development and test and rejects initial passwords.\nBearer mode uses Authorization. Cookie mode uses Secure HttpOnly SameSite=Strict cookies on same-site HTTPS. Send X-CSRF: 1 and an allowed Origin on every write. Passwords must be 12-72 bytes.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

@@ -3,11 +3,17 @@ package users
 import "context"
 
 type Service struct {
-	repo Repository
+	repo                Repository
+	hashInitialPassword func(string) (string, error)
 }
 
 func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
+}
+
+// NewServiceWithCredentials enables password creation for registration and authorized admins.
+func NewServiceWithCredentials(repo Repository, hash func(string) (string, error)) *Service {
+	return &Service{repo: repo, hashInitialPassword: hash}
 }
 
 func (s *Service) Create(ctx context.Context, req CreateInput) (User, error) {
@@ -15,6 +21,17 @@ func (s *Service) Create(ctx context.Context, req CreateInput) (User, error) {
 		return User{}, err
 	}
 
+	var hash string
+	if req.Password != nil {
+		if s.hashInitialPassword == nil {
+			return User{}, &ValidationError{Fields: []FieldError{{Field: "password", Message: "initial password requires authentication"}}}
+		}
+		var err error
+		hash, err = s.hashInitialPassword(*req.Password)
+		if err != nil {
+			return User{}, err
+		}
+	}
 	isActive := true
 	if req.IsActive != nil {
 		isActive = *req.IsActive
@@ -25,7 +42,7 @@ func (s *Service) Create(ctx context.Context, req CreateInput) (User, error) {
 		FullName: req.FullName,
 		Role:     req.Role,
 		IsActive: isActive,
-	})
+	}, hash)
 }
 
 func (s *Service) GetByID(ctx context.Context, id string) (User, error) {

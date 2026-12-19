@@ -9,6 +9,7 @@ import (
 )
 
 type SecurityConfig struct {
+	Auth                                          AuthOptions
 	Enabled, Cookies, RedisLimits, DisableSwagger bool
 	Key, OpsToken                                 string
 	Origins                                       []string
@@ -18,6 +19,9 @@ type SecurityConfig struct {
 
 func (c Config) Restricted() bool { return c.Environment != "development" && c.Environment != "test" }
 func (c Config) ValidateSecurity() error {
+	if err := c.validateAuth(); err != nil {
+		return err
+	}
 	s := c.Security
 	if s.RequestLimit < 0 || s.LoginLimit < 0 || s.QueryTimeout < 0 {
 		return errors.New("invalid request limits")
@@ -60,6 +64,9 @@ func (c *Config) loadSecurity() error {
 		}
 	}
 	var err error
+	if s.Auth, err = loadAuth(); err != nil {
+		return err
+	}
 	if s.Enabled, err = getBool("AUTH_ENABLED", false); err != nil {
 		return err
 	}

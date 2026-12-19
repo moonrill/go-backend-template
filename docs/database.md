@@ -2,6 +2,8 @@
 
 PostgreSQL integration uses [`pgx/v5`](https://github.com/jackc/pgx) (`pgxpool`), [`sqlc`](https://sqlc.dev/) (`v1.28.0`) for type-safe SQL code generation, and [`golang-migrate`](https://github.com/golang-migrate/migrate) (`v4.19.0`) compatible SQL migrations in `migrations/`.
 
+New installations use two migrations. If you already have a database from an earlier template version, read [existing databases](#existing-databases) first.
+
 ## Enabling PostgreSQL
 
 PostgreSQL is optional by default (`DATABASE_ENABLED=false`). When `DATABASE_ENABLED=true`:
@@ -20,6 +22,22 @@ docker compose --profile postgres up -d postgres
 ## Database Migrations
 
 Versioned SQL migration pairs (`NNNNNN_name.up.sql` and `NNNNNN_name.down.sql`) live in `migrations/` and are embedded via `migrations/fs.go`.
+
+| Version | Module | Contents |
+| --- | --- | --- |
+| [000001](../migrations/000001_create_users.up.sql) | Users | Profiles, verification timestamp, session generation, roles `admin` and `user` (default), and indexes |
+| [000002](../migrations/000002_create_auth.up.sql) | Auth | Credentials, provider identities, sessions, actions, factors, OAuth flows and the user invalidation trigger |
+
+Apply both on a new database with `make migrate-up`. This does not turn on authentication. An installation using only the users module can stop at version 1. Rolling back auth preserves users but permanently removes all six auth tables, the trigger and its function. Rolling back users drops the users table. Add future schema changes as new migrations starting at version 3.
+
+### Existing databases
+
+The previous four-step history and this baseline reuse version numbers. Check which files originally created your database. Stop writers and take a tested backup before changing migration history. Keep migration runners separate. Do not use `down` to renumber an existing database.
+
+- For a disposable environment, use a new empty database and apply both migrations.
+- For a database managed by the CLI, check `migrate -path migrations -database "$DATABASE_URL" version`. Only for a clean legacy version 4, compare the schema to a fresh baseline on the same PostgreSQL version, including constraints, indexes, functions and triggers. Use `pg_dump --schema-only --no-owner --no-privileges --exclude-table=public.schema_migrations` on each database (adjust the schema name if needed). After confirming equivalence, run `migrate -path migrations -database "$DATABASE_URL" force 2` and check the version again. This changes the version marker only. It does not apply SQL or correct schema differences.
+- For the legacy embedded runner, the equivalent clean history contains four rows (1, 2, 3, 4). After the same checks, retain only rows 1 and 2 in `schema_migrations` within a maintenance transaction. Never use CLI force on this multi-row history.
+- If an old installation is on version 1, 2 or 3, first finish the original migration chain using the original files and runner. An old version 2 is **not** the new version 2. Stop if the database is dirty, the history is unknown, or the schemas differ.
 
 ### CLI Migrations (`golang-migrate`)
 
@@ -47,7 +65,7 @@ Never run `migrate-down`, `RollbackMigration`, or destructive test migrations ag
 
 SQL queries are checked into `internal/platform/postgres/queries/` and configured via `sqlc.yaml` (using `emit_pointers_for_null_types: true` with `pgx/v5`). Generated Go code lives in `internal/platform/postgres/sqlc/`.
 
-After modifying schema migrations or `.sql` query files, regenerate the Go access layer using `sqlc` (`v1.28.0`) or the pinned Docker image `sqlc/sqlc:1.28.0`:
+After adding schema migrations or `.sql` query files, regenerate the Go access layer using `sqlc` (`v1.28.0`) or the pinned Docker image `sqlc/sqlc:1.28.0`:
 
 ```bash
 # Uses local sqlc binary if installed, or falls back to docker run sqlc/sqlc:1.28.0

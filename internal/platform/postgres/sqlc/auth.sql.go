@@ -7,7 +7,6 @@ package sqlc
 
 import (
 	"context"
-	"time"
 )
 
 const changeHash = `-- name: ChangeHash :execrows
@@ -35,6 +34,15 @@ DELETE FROM auth_actions WHERE user_id = $1
 
 func (q *Queries) ClearActions(ctx context.Context, userID string) error {
 	_, err := q.db.Exec(ctx, clearActions, userID)
+	return err
+}
+
+const clearPendingFactor = `-- name: ClearPendingFactor :exec
+DELETE FROM auth_factors WHERE user_id=$1 AND NOT enabled
+`
+
+func (q *Queries) ClearPendingFactor(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, clearPendingFactor, userID)
 	return err
 }
 
@@ -71,7 +79,7 @@ INSERT INTO auth_actions (user_id, purpose, token_hash, expires_at)
 SELECT u.id, $1::text, $2::bytea, now() + interval '15 minutes'
 FROM users u WHERE u.email = $3 AND u.is_active AND u.deleted_at IS NULL FOR UPDATE
 ON CONFLICT (user_id, purpose)
-DO UPDATE SET token_hash = excluded.token_hash, expires_at = excluded.expires_at
+DO UPDATE SET created_at=now(), token_hash = excluded.token_hash, expires_at = excluded.expires_at
 `
 
 type IssueActionParams struct {
@@ -135,36 +143,15 @@ func (q *Queries) LoginAccount(ctx context.Context, email string) (LoginAccountR
 }
 
 const markVerified = `-- name: MarkVerified :execrows
-UPDATE auth_credentials SET verified_at = now() WHERE user_id = $1
+UPDATE users SET email_verified_at=now() WHERE id=$1
 `
 
-func (q *Queries) MarkVerified(ctx context.Context, userID string) (int64, error) {
-	result, err := q.db.Exec(ctx, markVerified, userID)
+func (q *Queries) MarkVerified(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, markVerified, id)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const registerMember = `-- name: RegisterMember :exec
-WITH created AS (
-    INSERT INTO users (email, full_name, role, is_active)
-    VALUES ($1, $2, 'member', true)
-    RETURNING id
-)
-INSERT INTO auth_credentials (user_id, password_hash)
-SELECT id, $3::text FROM created
-`
-
-type RegisterMemberParams struct {
-	Email        string `json:"email"`
-	FullName     string `json:"full_name"`
-	PasswordHash string `json:"password_hash"`
-}
-
-func (q *Queries) RegisterMember(ctx context.Context, arg RegisterMemberParams) error {
-	_, err := q.db.Exec(ctx, registerMember, arg.Email, arg.FullName, arg.PasswordHash)
-	return err
 }
 
 const resetHash = `-- name: ResetHash :exec
@@ -183,53 +170,13 @@ func (q *Queries) ResetHash(ctx context.Context, arg ResetHashParams) error {
 }
 
 const revokeAll = `-- name: RevokeAll :exec
-UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL
+WITH changed AS (UPDATE users SET auth_version=auth_version+1 WHERE users.id=$1 RETURNING users.id)
+UPDATE auth_sessions SET revoked_at=now(), updated_at=now() WHERE user_id IN (SELECT id FROM changed) AND revoked_at IS NULL
 `
 
-func (q *Queries) RevokeAll(ctx context.Context, userID string) error {
-	_, err := q.db.Exec(ctx, revokeAll, userID)
+func (q *Queries) RevokeAll(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, revokeAll, id)
 	return err
-}
-
-const revokeSessions = `-- name: RevokeSessions :exec
-UPDATE auth_sessions SET revoked_at = now()
-WHERE user_id = $1 AND (id = $2 OR $3::boolean) AND revoked_at IS NULL
-`
-
-type RevokeSessionsParams struct {
-	UserID      string `json:"user_id"`
-	ID          string `json:"id"`
-	AllSessions bool   `json:"all_sessions"`
-}
-
-func (q *Queries) RevokeSessions(ctx context.Context, arg RevokeSessionsParams) error {
-	_, err := q.db.Exec(ctx, revokeSessions, arg.UserID, arg.ID, arg.AllSessions)
-	return err
-}
-
-const rotateSession = `-- name: RotateSession :one
-UPDATE auth_sessions s SET refresh_hash = $1
-FROM users u
-WHERE s.refresh_hash = $2 AND s.revoked_at IS NULL AND s.expires_at > now()
-  AND s.user_id = u.id AND u.is_active AND u.deleted_at IS NULL
-RETURNING s.user_id, s.id
-`
-
-type RotateSessionParams struct {
-	NextHash []byte `json:"next_hash"`
-	OldHash  []byte `json:"old_hash"`
-}
-
-type RotateSessionRow struct {
-	UserID string `json:"user_id"`
-	ID     string `json:"id"`
-}
-
-func (q *Queries) RotateSession(ctx context.Context, arg RotateSessionParams) (RotateSessionRow, error) {
-	row := q.db.QueryRow(ctx, rotateSession, arg.NextHash, arg.OldHash)
-	var i RotateSessionRow
-	err := row.Scan(&i.UserID, &i.ID)
-	return i, err
 }
 
 const sessionRole = `-- name: SessionRole :one
@@ -249,31 +196,4 @@ func (q *Queries) SessionRole(ctx context.Context, arg SessionRoleParams) (strin
 	var role string
 	err := row.Scan(&role)
 	return role, err
-}
-
-const startSession = `-- name: StartSession :one
-INSERT INTO auth_sessions (user_id, refresh_hash, expires_at)
-SELECT c.user_id, $1::bytea, $2::timestamptz
-FROM auth_credentials c
-WHERE c.user_id = $3 AND c.password_hash = $4
-RETURNING id
-`
-
-type StartSessionParams struct {
-	RefreshHash  []byte    `json:"refresh_hash"`
-	Expiry       time.Time `json:"expiry"`
-	UserID       string    `json:"user_id"`
-	PasswordHash string    `json:"password_hash"`
-}
-
-func (q *Queries) StartSession(ctx context.Context, arg StartSessionParams) (string, error) {
-	row := q.db.QueryRow(ctx, startSession,
-		arg.RefreshHash,
-		arg.Expiry,
-		arg.UserID,
-		arg.PasswordHash,
-	)
-	var id string
-	err := row.Scan(&id)
-	return id, err
 }

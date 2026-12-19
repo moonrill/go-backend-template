@@ -24,3 +24,24 @@ func TestSecurityConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAuthOptions(t *testing.T) {
+	for _, opt := range []AuthOptions{{Mode: "bad"}, {Store: "redis"}, {Max: -1}, {TOTP: true}, {Google: Provider{ID: "client", Secret: "secret", Redirect: "http://example.com"}}} {
+		cfg := Config{Environment: "production", Security: SecurityConfig{Auth: opt}}
+		if cfg.ValidateSecurity() == nil {
+			t.Fatal("accepted invalid auth option")
+		}
+	}
+	t.Setenv("AUTH_CLEANUP_ENABLED", "true")
+	t.Setenv("AUTH_MAX_SESSIONS_PER_USER", "7")
+	t.Setenv("AUTH_SLIDING", "true")
+	t.Setenv("AUTH_ACCESS_TTL", "5m")
+	opt, e := loadAuth()
+	if e != nil || opt.Max != 7 || !opt.Sliding || !opt.Cleanup || opt.Access.Seconds() != 300 {
+		t.Fatal("auth option parsing", e)
+	}
+	t.Setenv("AUTH_CLEANUP_BATCH_SIZE", "0")
+	if _, e = loadAuth(); e == nil {
+		t.Fatal("zero cleanup batch")
+	}
+}

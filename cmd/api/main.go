@@ -3,6 +3,8 @@ package main
 // @title Go Backend Template API
 // @version 1.0
 // @description Lightweight, modular Go REST API starter built with Gin, PostgreSQL, Redis, MinIO, and OpenTelemetry.
+// @description Users management requires admin access when auth is enabled. Public registration always creates a user. Without auth, user management is available only in development and test and rejects initial passwords.
+// @description Bearer mode uses Authorization. Cookie mode uses Secure HttpOnly SameSite=Strict cookies on same-site HTTPS. Send X-CSRF: 1 and an allowed Origin on every write. Passwords must be 12-72 bytes.
 // @termsOfService http://swagger.io/terms/
 
 // @contact.name API Support
@@ -18,7 +20,7 @@ package main
 // @securityDefinitions.apikey BearerAuth
 // @in header
 // @name Authorization
-// @description Use Bearer followed by a space and the access token.
+// @description Paste only the access_token from login. This Swagger UI adds the Bearer prefix automatically.
 
 import (
 	"context"

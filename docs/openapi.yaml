@@ -13,7 +13,7 @@ servers:
 paths:
   /api/health/live:
     get:
-      summary: Liveness probe
+      summary: "Liveness probe"
       operationId: getLiveness
       tags: [Health]
       responses:
@@ -26,7 +26,7 @@ paths:
 
   /api/health/ready:
     get:
-      summary: Readiness probe
+      summary: "Readiness probe"
       operationId: getReadiness
       tags: [Health]
       responses:
@@ -47,7 +47,10 @@ paths:
     post:
       operationId: authRegister
       tags: [Auth]
-      summary: Register a member
+      summary: "[Public] Register an active user"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      description: "Only email, full_name and password (12-72 bytes) are accepted. Role and is_active cannot be supplied."
       requestBody:
         required: true
         content:
@@ -57,6 +60,10 @@ paths:
       responses:
         "201":
           description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSingleResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "413":
@@ -76,7 +83,10 @@ paths:
     post:
       operationId: authLogin
       tags: [Auth]
-      summary: Sign in
+      summary: "Sign in"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      description: "Bearer mode returns tokens. Cookie mode sets Secure HttpOnly __Host-access and __Host-refresh cookies and returns only expires_in in data."
       requestBody:
         required: true
         content:
@@ -85,13 +95,11 @@ paths:
               $ref: "#/components/schemas/LoginRequest"
       responses:
         "200":
-          description: Token pair in bearer mode
+          description: Token pair and expires_in in bearer mode. Cookie mode sets both HttpOnly cookies and returns only expires_in.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/TokenResponse"
-        "204":
-          description: Secure HttpOnly cookies set in cookie mode
         "400":
           $ref: "#/components/responses/BadRequest"
         "413":
@@ -111,7 +119,13 @@ paths:
     post:
       operationId: authRefresh
       tags: [Auth]
-      summary: Rotate the refresh token
+      summary: "Rotate the refresh token"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      description: "Send refresh_token in JSON in bearer mode. In cookie mode the browser sends __Host-refresh and no JSON body is needed."
+      security:
+        - refreshCookie: []
+        - {}
       requestBody:
         required: false
         content:
@@ -120,13 +134,11 @@ paths:
               $ref: "#/components/schemas/RefreshRequest"
       responses:
         "200":
-          description: Token pair in bearer mode
+          description: Token pair and expires_in in bearer mode. Cookie mode sets both HttpOnly cookies and returns only expires_in.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/TokenResponse"
-        "204":
-          description: Secure HttpOnly cookies set in cookie mode
         "400":
           $ref: "#/components/responses/BadRequest"
         "413":
@@ -146,7 +158,7 @@ paths:
     get:
       operationId: authMe
       tags: [Auth]
-      summary: Read own profile
+      summary: "[Self] Read own profile"
       security:
         - bearerAuth: []
         - accessCookie: []
@@ -171,7 +183,9 @@ paths:
     patch:
       operationId: authUpdate
       tags: [Auth]
-      summary: Update own name as member or admin
+      summary: "[Self] Update own name as a user or admin"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       security:
         - bearerAuth: []
         - accessCookie: []
@@ -207,13 +221,19 @@ paths:
     post:
       operationId: authLogout
       tags: [Auth]
-      summary: Revoke this session
+      summary: "Revoke this session"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       security:
         - bearerAuth: []
         - accessCookie: []
       responses:
-        "204":
+        "200":
           description: Completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -229,13 +249,19 @@ paths:
     post:
       operationId: authLogoutAll
       tags: [Auth]
-      summary: Revoke all sessions
+      summary: "Revoke all sessions"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       security:
         - bearerAuth: []
         - accessCookie: []
       responses:
-        "204":
+        "200":
           description: Completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -251,7 +277,9 @@ paths:
     post:
       operationId: authChange
       tags: [Auth]
-      summary: Change password and revoke all sessions
+      summary: "Change password and revoke all sessions"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       security:
         - bearerAuth: []
         - accessCookie: []
@@ -262,8 +290,12 @@ paths:
             schema:
               $ref: "#/components/schemas/ChangeRequest"
       responses:
-        "204":
+        "200":
           description: Completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "413":
@@ -283,7 +315,9 @@ paths:
     post:
       operationId: authForgot
       tags: [Auth]
-      summary: Request a password reset
+      summary: "Request a password reset"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -293,6 +327,10 @@ paths:
       responses:
         "202":
           description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "413":
@@ -310,7 +348,9 @@ paths:
     post:
       operationId: authReset
       tags: [Auth]
-      summary: Set password with a one-time token
+      summary: "Set password with a one-time token"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -318,8 +358,12 @@ paths:
             schema:
               $ref: "#/components/schemas/ResetRequest"
       responses:
-        "204":
+        "200":
           description: Completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "413":
@@ -339,7 +383,9 @@ paths:
     post:
       operationId: authRequestVerification
       tags: [Auth]
-      summary: Request email verification
+      summary: "Request email verification"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -349,6 +395,10 @@ paths:
       responses:
         "202":
           description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "413":
@@ -366,7 +416,9 @@ paths:
     post:
       operationId: authVerify
       tags: [Auth]
-      summary: Verify an email address
+      summary: "Verify an email address"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
       requestBody:
         required: true
         content:
@@ -374,8 +426,12 @@ paths:
             schema:
               $ref: "#/components/schemas/VerifyRequest"
       responses:
-        "204":
+        "200":
           description: Completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "413":
@@ -391,9 +447,349 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /api/auth/sessions:
+    get:
+      tags: [Auth]
+      summary: "List active sessions"
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      responses:
+        "200":
+          description: List active sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/sessions/{id}:
+    delete:
+      tags: [Auth]
+      summary: "Revoke your session by ID"
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: Revoke your session by ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/logout-others:
+    post:
+      tags: [Auth]
+      summary: "Revoke other sessions"
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "200":
+          description: Revoke other sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/2fa/setup:
+    post:
+      tags: [Auth]
+      summary: "Prepare TOTP enrollment using current password"
+      description: "Requires AUTH_TOTP_ENABLED."
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupRequest"
+      responses:
+        "200":
+          description: Prepare TOTP enrollment using current password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrollmentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/2fa/enable:
+    post:
+      tags: [Auth]
+      summary: "Confirm enrollment and revoke sessions"
+      description: "Requires AUTH_TOTP_ENABLED."
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CodeRequest"
+      responses:
+        "200":
+          description: Confirm enrollment and revoke sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/2fa/disable:
+    post:
+      tags: [Auth]
+      summary: "Disable TOTP and revoke sessions"
+      description: "Requires AUTH_TOTP_ENABLED."
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CodeRequest"
+      responses:
+        "200":
+          description: Disable TOTP and revoke sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/oauth/{provider}/start:
+    post:
+      tags: [Auth]
+      summary: "Start OAuth login with PKCE"
+      description: "Optional provider. Keep the verifier private and validate state before submitting the callback."
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+        - {name: provider, in: path, required: true, schema: {type: string, enum: [google, github]}}
+      responses:
+        "200":
+          description: Start OAuth login with PKCE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/oauth/{provider}/finish:
+    post:
+      tags: [Auth]
+      summary: "Exchange an OAuth code for a session"
+      description: "Optional provider. Keep the verifier private and validate state before submitting the callback."
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+        - {name: provider, in: path, required: true, schema: {type: string, enum: [google, github]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OAuthRequest"
+      responses:
+        "200":
+          description: Exchange an OAuth code for a session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/oauth/{provider}/link/start:
+    post:
+      tags: [Auth]
+      summary: "Start linking a provider"
+      description: "Optional provider. Keep the verifier private and validate state before submitting the callback."
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+        - {name: provider, in: path, required: true, schema: {type: string, enum: [google, github]}}
+      responses:
+        "200":
+          description: Start linking a provider
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthorizationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /api/auth/oauth/{provider}/link/finish:
+    post:
+      tags: [Auth]
+      summary: "Link provider with matching verified email"
+      description: "Optional provider. Keep the verifier private and validate state before submitting the callback."
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+        - {name: provider, in: path, required: true, schema: {type: string, enum: [google, github]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OAuthRequest"
+      responses:
+        "200":
+          description: Link provider with matching verified email
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
   /api/users:
     get:
-      summary: List users
+      summary: "[Admin] List users"
       description: Excludes soft-deleted users. Ties sort by ascending ID. No matches returns an empty array with zero total_items and total_pages.
       operationId: listUsers
       tags: [Users]
@@ -418,7 +814,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [admin, member, viewer]
+            enum: [admin, user]
         - name: is_active
           in: query
           schema:
@@ -462,8 +858,10 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     post:
-      summary: Create a user
-      description: A single JSON object (64 KiB limit). Email is trimmed and lowercased, full_name is trimmed, and an omitted or blank role defaults to member.
+      summary: "[Admin] Create a user"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      description: A single JSON object (64 KiB limit). Email is trimmed and lowercased, full_name is trimmed, and an omitted or blank role defaults to user. Admin only with authentication enabled. Optional password (12-72 bytes) enables immediate login for active accounts. Omit for reset-based enrollment.
       operationId: createUser
       tags: [Users]
       security:
@@ -508,7 +906,7 @@ paths:
           type: string
           format: uuid
     get:
-      summary: Get a user by ID
+      summary: "[Admin] Get user by ID"
       description: Expects a canonical hyphenated UUID. Missing and soft-deleted users return 404.
       operationId: getUserByID
       tags: [Users]
@@ -538,8 +936,10 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     patch:
-      summary: Partially update a user
-      description: Send a single JSON object (64 KiB limit) with at least one non-null field. Omitted fields remain unchanged. Explicit false disables the user.
+      summary: "[Admin] Update a user"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      description: Send a single JSON object (64 KiB limit) with at least one non-null field. Omitted fields remain unchanged. Explicit false disables the user. Partially updates an existing user record. At least one non-null field is required. Changing email clears verification and revokes sessions. Password changes use the auth endpoints.
       operationId: updateUser
       tags: [Users]
       security:
@@ -578,8 +978,10 @@ paths:
           $ref: "#/components/responses/InternalError"
 
     delete:
-      summary: Soft-delete a user
-      description: Returns 204 without a body. Subsequent reads, updates and deletes return 404. The email can be reused.
+      summary: "[Admin] Delete a user"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      description: Returns a deletion confirmation. Subsequent reads, updates and deletes return 404. The email can be reused.
       operationId: deleteUser
       tags: [Users]
       security:
@@ -594,8 +996,12 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/Unavailable"
-        "204":
+        "200":
           description: User deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -607,138 +1013,361 @@ components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
     accessCookie: {type: apiKey, in: cookie, name: __Host-access}
+    refreshCookie: {type: apiKey, in: cookie, name: __Host-refresh}
+  parameters:
+    CSRF:
+      name: X-CSRF
+      in: header
+      description: Required with an allowed Origin on writes in cookie mode only.
+      required: false
+      schema: {type: string, enum: ["1"]}
+      example: "1"
   schemas:
-    RegisterRequest:
-      type: object
-      additionalProperties: false
-      required: [email, full_name, password]
-      properties:
-        email: {type: string, format: email}
-        full_name: {type: string, minLength: 2, maxLength: 150}
-        password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
-    LoginRequest:
-      type: object
-      additionalProperties: false
-      required: [email, password]
-      properties:
-        email: {type: string, format: email}
-        password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
-    RefreshRequest:
-      type: object
-      additionalProperties: false
-      required: [refresh_token]
-      properties:
-        refresh_token: {type: string, writeOnly: true}
     ChangeRequest:
       type: object
       additionalProperties: false
       required: [current_password, new_password]
       properties:
-        current_password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
-        new_password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
-    ProfileRequest:
-      type: object
-      additionalProperties: false
-      required: [full_name]
-      properties:
-        full_name: {type: string, minLength: 2, maxLength: 150}
+        current_password:
+          description: "Password must be 12-72 UTF-8 bytes."
+          type: string
+          format: password
+          maxLength: 72
+          x-maxbytes: "72"
+          x-minbytes: "12"
+          example: "ExamplePassword123!"
+          writeOnly: true
+        new_password:
+          description: "Password must be 12-72 UTF-8 bytes."
+          type: string
+          format: password
+          maxLength: 72
+          x-maxbytes: "72"
+          x-minbytes: "12"
+          example: "NewPassword456!"
+          writeOnly: true
+
     EmailRequest:
       type: object
       additionalProperties: false
       required: [email]
       properties:
-        email: {type: string, format: email}
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: "jane@example.com"
+
+    Authorization:
+      type: object
+      required: [authorization_url, state, verifier]
+      properties:
+        authorization_url: {"type":"string"}
+        state: {"type":"string"}
+        verifier: {"type":"string"}
+
+    AuthorizationResponse:
+      type: object
+      required: [data, success]
+      properties:
+        data: {"$ref":"#/components/schemas/Authorization"}
+        success: {"type":"boolean"}
+
+    CodeRequest:
+      type: object
+      additionalProperties: false
+      required: [totp_code]
+      properties:
+        totp_code: {"type":"string","writeOnly":true}
+
+    Enrollment:
+      type: object
+      required: [otpauth_uri]
+      properties:
+        otpauth_uri: {"type":"string"}
+
+    EnrollmentResponse:
+      type: object
+      required: [data, success]
+      properties:
+        data: {"$ref":"#/components/schemas/Enrollment"}
+        success: {"type":"boolean"}
+
+    OAuthRequest:
+      type: object
+      additionalProperties: false
+      required: [code, state, verifier]
+      properties:
+        code: {"type":"string","writeOnly":true}
+        state: {"type":"string"}
+        totp_code: {"type":"string","writeOnly":true}
+        verifier: {"type":"string","writeOnly":true}
+
+    Session:
+      type: object
+      required: [created_at, current, expires_at, id, ip_address, updated_at, user_agent]
+      properties:
+        created_at: {"type":"string"}
+        current: {"type":"boolean"}
+        expires_at: {"type":"string"}
+        id: {"type":"string"}
+        ip_address: {"type":"string"}
+        updated_at: {"type":"string"}
+        user_agent: {"type":"string"}
+
+    SessionResponse:
+      type: object
+      required: [data, success]
+      properties:
+        data: {"type":"array","items":{"$ref":"#/components/schemas/Session"}}
+        success: {"type":"boolean"}
+
+    SetupRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: {"type":"string","writeOnly":true}
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        totp_code: {type: string, writeOnly: true}
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: "jane@example.com"
+        password:
+          description: "Password must be 12-72 UTF-8 bytes."
+          type: string
+          format: password
+          maxLength: 72
+          x-maxbytes: "72"
+          x-minbytes: "12"
+          example: "ExamplePassword123!"
+          writeOnly: true
+
+    ProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [full_name]
+      properties:
+        full_name:
+          type: string
+          maxLength: 150
+          minLength: 2
+          example: "Jane Doe"
+
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refresh_token]
+      properties:
+        refresh_token:
+          type: string
+          maxLength: 43
+          minLength: 43
+          example: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+          writeOnly: true
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [email, full_name, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: "jane@example.com"
+        full_name:
+          type: string
+          maxLength: 150
+          minLength: 2
+          example: "Jane Doe"
+        password:
+          description: "Password must be 12-72 UTF-8 bytes."
+          type: string
+          format: password
+          maxLength: 72
+          x-maxbytes: "72"
+          x-minbytes: "12"
+          example: "ExamplePassword123!"
+          writeOnly: true
+
     ResetRequest:
       type: object
       additionalProperties: false
-      required: [token, new_password]
+      required: [new_password, token]
       properties:
-        token: {type: string, writeOnly: true}
-        new_password: {type: string, format: password, writeOnly: true, description: 12 to 72 bytes for new passwords}
-    VerifyRequest:
-      type: object
-      additionalProperties: false
-      required: [token]
-      properties:
-        token: {type: string, writeOnly: true}
-    TokenResponse:
+        new_password:
+          description: "Password must be 12-72 UTF-8 bytes."
+          type: string
+          format: password
+          maxLength: 72
+          x-maxbytes: "72"
+          x-minbytes: "12"
+          example: "NewPassword456!"
+          writeOnly: true
+        token:
+          type: string
+          maxLength: 43
+          minLength: 43
+          example: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          writeOnly: true
+
+    MessageResponse:
       type: object
       required: [success, data]
       properties:
         success: {type: boolean, enum: [true]}
         data:
           type: object
-          required: [access_token, refresh_token, expires_in]
+          required: [message]
           properties:
-            access_token: {type: string}
-            refresh_token: {type: string}
-            expires_in: {type: integer, example: 600}
-    User:
+            message: {type: string, example: Request accepted}
+
+    TokenResponse:
       type: object
-      required: [id, email, full_name, role, is_active, created_at, updated_at]
+      required: [data, success]
       properties:
-        id:
-          type: string
-          format: uuid
-        email:
-          type: string
-          format: email
-          maxLength: 255
-        full_name:
-          type: string
-          minLength: 2
-          maxLength: 150
-        role:
-          type: string
-          enum: [admin, member, viewer]
-        is_active:
+        data:
+          $ref: "#/components/schemas/Tokens"
+        success:
           type: boolean
-        created_at:
+          example: true
+          enum: [true]
+
+    Tokens:
+      type: object
+      required: [expires_in]
+      description: Bearer mode returns both tokens. Cookie mode omits both.
+      properties:
+        access_token:
           type: string
-          format: date-time
-        updated_at:
+          example: "eyJhbGciOiJIUzI1NiJ9.example.signature"
+        expires_in:
+          type: integer
+          example: 600
+        refresh_token:
           type: string
-          format: date-time
+          maxLength: 43
+          minLength: 43
+          example: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+
+    VerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          maxLength: 43
+          minLength: 43
+          example: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          writeOnly: true
 
     CreateUserRequest:
       type: object
-      required: [email, full_name]
       additionalProperties: false
+      required: [email, full_name]
       properties:
         email:
           type: string
           format: email
           maxLength: 255
+          example: "jane@example.com"
         full_name:
           type: string
-          minLength: 2
           maxLength: 150
-        role:
-          type: string
-          enum: [admin, member, viewer]
-          default: member
+          minLength: 2
+          example: "Jane Doe"
         is_active:
           type: boolean
           default: true
+          example: true
+        password:
+          description: "Optional initial password (12-72 bytes) for admin creation only. Omit for email enrollment."
+          type: string
+          format: password
+          maxLength: 72
+          x-maxbytes: "72"
+          x-minbytes: "12"
+          example: "ExamplePassword123!"
+          writeOnly: true
+        role:
+          type: string
+          default: "user"
+          enum: ["admin","user"]
+          example: "user"
 
     UpdateUserRequest:
       type: object
-      minProperties: 1
       additionalProperties: false
+      minProperties: 1
       properties:
         email:
           type: string
           format: email
           maxLength: 255
+          example: "jane@example.com"
         full_name:
           type: string
-          minLength: 2
           maxLength: 150
-        role:
-          type: string
-          enum: [admin, member, viewer]
+          minLength: 2
+          example: "Jane Doe"
         is_active:
           type: boolean
+          example: true
+        role:
+          type: string
+          enum: ["admin","user"]
+          example: "user"
+
+    User:
+      type: object
+      required: [created_at, email, email_verified, email_verified_at, full_name, id, is_active, role, updated_at]
+      properties:
+        created_at:
+          type: string
+          format: date-time
+          example: "2026-12-19T10:00:00Z"
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: "jane@example.com"
+        email_verified:
+          type: boolean
+          example: true
+        email_verified_at:
+          type: string
+          format: date-time
+          example: "2026-12-19T10:05:00Z"
+          nullable: true
+        full_name:
+          type: string
+          maxLength: 150
+          minLength: 2
+          example: "Jane Doe"
+        id:
+          type: string
+          format: uuid
+          example: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+        is_active:
+          type: boolean
+          example: true
+        role:
+          type: string
+          enum: ["admin","user"]
+          example: "user"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2026-12-19T10:05:00Z"
 
     PageMeta:
       type: object
@@ -761,6 +1390,7 @@ components:
         success:
           type: boolean
           enum: [true]
+          example: true
         data:
           $ref: "#/components/schemas/User"
 
@@ -771,6 +1401,7 @@ components:
         success:
           type: boolean
           enum: [true]
+          example: true
         data:
           type: array
           items:
@@ -787,6 +1418,7 @@ components:
           enum: [true]
         data:
           type: object
+          required: [status]
           properties:
             status:
               type: string
@@ -821,6 +1453,9 @@ components:
               type: string
             request_id:
               type: string
+            checks:
+              type: object
+              additionalProperties: {type: string}
             details:
               type: array
               items:
@@ -846,7 +1481,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Unavailable:
-      description: Email delivery or shared limit store unavailable
+      description: Email delivery, session store or shared limit store unavailable
       content:
         application/json:
           schema:

@@ -48,7 +48,7 @@ func New(ctx context.Context, cfg config.RedisConfig) (*Client, error) {
 	}
 
 	rdb := goredis.NewClient(opt)
-	_ = redisotel.InstrumentTracing(rdb)
+	_ = redisotel.InstrumentTracing(rdb, redisotel.WithDBStatement(false))
 
 	dialTimeout := cfg.DialTimeout
 	if dialTimeout <= 0 {

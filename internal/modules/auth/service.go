@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/modules/users"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -18,6 +19,7 @@ const passwordCost = 11
 const issuer = "go-backend-template"
 
 type Service struct {
+	opt   config.AuthOptions
 	repo  Repository
 	users *users.Service
 	key   []byte
@@ -25,7 +27,7 @@ type Service struct {
 }
 
 func NewService(r Repository, u *users.Service, key string, m Mailer) *Service {
-	return &Service{repo: r, users: u, key: []byte(key), mail: m}
+	return &Service{opt: config.AuthOptions{}.Defaults(), repo: r, users: u, key: []byte(key), mail: m}
 }
 
 func randomToken() string {
@@ -43,19 +45,21 @@ func passwordHash(password string) (string, error) {
 	return string(hash), err
 }
 
-func (s *Service) Register(ctx context.Context, email, name, password string) error {
-	input := users.CreateInput{Email: email, FullName: name}
-	if err := input.NormalizeAndValidate(); err != nil {
-		return ErrInvalid
+// HashInitialPassword applies the same password policy as public registration.
+func HashInitialPassword(raw string) (string, error) {
+	hash, err := passwordHash(raw)
+	if errors.Is(err, ErrInvalid) {
+		return "", &users.ValidationError{Fields: []users.FieldError{{Field: "password", Message: "must be 12 to 72 bytes and not blank"}}}
 	}
-	hash, err := passwordHash(password)
-	if err != nil {
-		return err
-	}
-	return s.repo.Register(ctx, input.Email, input.FullName, hash)
+	return hash, err
 }
 
-func (s *Service) Login(ctx context.Context, email, password string) (Tokens, error) {
+func (s *Service) Register(ctx context.Context, email, name, password string) (users.User, error) {
+	// Public registration always requires a password and defaults to the user role.
+	return s.users.Create(ctx, users.CreateInput{Email: email, FullName: name, Password: &password})
+}
+
+func (s *Service) Login(ctx context.Context, email, password, code string, device Device) (Tokens, error) {
 	if password == "" || len(password) > 72 {
 		return Tokens{}, ErrUnauthorized
 	}
@@ -71,8 +75,11 @@ func (s *Service) Login(ctx context.Context, email, password string) (Tokens, er
 	if bcrypt.CompareHashAndPassword([]byte(a.Hash), []byte(password)) != nil {
 		return Tokens{}, ErrUnauthorized
 	}
+	return s.start(ctx, a, code, device)
+}
+func (s *Service) start(ctx context.Context, a Account, code string, device Device) (Tokens, error) {
 	raw := randomToken()
-	id, err := s.repo.Start(ctx, a, digest(raw))
+	id, err := s.repo.Start(ctx, a, digest(raw), device, code)
 	if err != nil {
 		return Tokens{}, err
 	}
@@ -81,17 +88,24 @@ func (s *Service) Login(ctx context.Context, email, password string) (Tokens, er
 
 func (s *Service) tokens(id Identity, raw string) (Tokens, error) {
 	now := time.Now()
+	ttl := min(s.opt.Access, id.Expires.Sub(now))
+	if ttl < time.Second {
+		return Tokens{}, ErrUnauthorized
+	}
 	claims := jwt.RegisteredClaims{
 		Subject: id.ID, ID: id.Session,
 		Issuer: issuer, Audience: jwt.ClaimStrings{"api"},
 		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(AccessTTL)),
+		ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
 	}
 	access, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.key)
-	return Tokens{Access: access, Refresh: raw, ExpiresIn: int(AccessTTL.Seconds())}, err
+	return Tokens{Access: access, Refresh: raw, ExpiresIn: int(ttl.Seconds()), RefreshSeconds: int(id.Expires.Sub(now).Seconds())}, err
 }
 
 func (s *Service) Authenticate(ctx context.Context, raw string) (Identity, error) {
+	return s.authenticate(ctx, raw, false)
+}
+func (s *Service) authenticate(ctx context.Context, raw string, allowHybrid bool) (Identity, error) {
 	var claims jwt.RegisteredClaims
 	token, err := jwt.ParseWithClaims(raw, &claims, func(*jwt.Token) (any, error) { return s.key, nil },
 		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(issuer),
@@ -99,6 +113,9 @@ func (s *Service) Authenticate(ctx context.Context, raw string) (Identity, error
 	)
 	if err != nil || !token.Valid || !users.IsValidUUID(claims.Subject) || !users.IsValidUUID(claims.ID) {
 		return Identity{}, ErrUnauthorized
+	}
+	if allowHybrid && s.opt.Mode == "hybrid" {
+		return Identity{ID: claims.Subject, Session: claims.ID}, nil
 	}
 	return s.repo.Resolve(ctx, claims.Subject, claims.ID)
 }
@@ -116,11 +133,15 @@ func (s *Service) Refresh(ctx context.Context, raw string) (Tokens, error) {
 }
 
 func (s *Service) Profile(ctx context.Context, id Identity) (users.User, error) {
-	return s.users.GetByID(ctx, id.ID)
+	user, err := s.users.GetByID(ctx, id.ID)
+	if errors.Is(err, users.ErrUserNotFound) || err == nil && !user.IsActive {
+		return users.User{}, ErrUnauthorized
+	}
+	return user, err
 }
 
 func (s *Service) UpdateProfile(ctx context.Context, id Identity, name string) (users.User, error) {
-	if id.Role != "admin" && id.Role != "member" {
+	if id.Role != "admin" && id.Role != "user" {
 		return users.User{}, ErrForbidden
 	}
 	return s.users.Update(ctx, id.ID, users.UpdateInput{FullName: &name})

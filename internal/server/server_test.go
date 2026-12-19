@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -35,6 +36,31 @@ func testConfig() config.Config {
 			MinConns:       1,
 			ConnectTimeout: time.Second,
 		},
+	}
+}
+
+func TestRoutingErrors(t *testing.T) {
+	srv, err := New(testConfig(), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		code         string
+	}{{"GET", "/api/missing", 404, "NOT_FOUND"}, {"POST", "/api/health/live", 405, "METHOD_NOT_ALLOWED"}} {
+		rec := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		var body struct {
+			Success *bool
+			Error   struct {
+				Code, Message string
+				ID            string `json:"request_id"`
+			}
+		}
+		if rec.Code != tc.status || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Success == nil || *body.Success || body.Error.Code != tc.code || body.Error.Message == "" || body.Error.ID == "" || body.Error.ID != rec.Header().Get("X-Request-ID") {
+			t.Fatalf("%s: %d %s", tc.path, rec.Code, rec.Body)
+		}
 	}
 }
 
@@ -351,8 +377,8 @@ func TestServerSwaggerEndpoints(t *testing.T) {
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("GET /api/swagger/index.html status = %d, want 200", rec2.Code)
 	}
-	if !strings.Contains(rec2.Body.String(), "swagger") {
-		t.Fatalf("expected swagger in body, got: %s", rec2.Body.String()[:100])
+	if !strings.Contains(rec2.Body.String(), "requestInterceptor") || !strings.Contains(rec2.Body.String(), `"Bearer " + token`) {
+		t.Fatalf("expected Swagger Bearer interceptor, got: %s", rec2.Body.String()[:100])
 	}
 
 	// 3. /api/swagger/doc.json

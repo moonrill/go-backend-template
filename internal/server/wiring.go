@@ -38,6 +38,9 @@ func New(cfg config.Config, logger *slog.Logger, deps ...Dependencies) (*http.Se
 	if cfg.Security.Enabled && dep.DB == nil {
 		return nil, errors.New("auth requires PostgreSQL pool")
 	}
+	if cfg.Security.Enabled && cfg.Security.Auth.Store == "redis" && dep.Redis == nil {
+		return nil, errors.New("Redis sessions require Redis client")
+	}
 	if cfg.Security.RequestLimit == 0 {
 		cfg.Security.RequestLimit = 300
 	}
@@ -75,14 +78,18 @@ func New(cfg config.Config, logger *slog.Logger, deps ...Dependencies) (*http.Se
 		if !cfg.Database.Enabled || dep.DB == nil {
 			return
 		}
-		svc := users.NewService(users.NewRepository(dep.DB))
-		handler := users.NewHandler(svc, logger)
+		repo := users.NewRepository(dep.DB)
 		if cfg.Security.Enabled {
-			a := auth.NewHandler(auth.NewService(auth.NewRepository(dep.DB), svc, cfg.Security.Key, dep.Mailer), cfg.Security.Cookies)
+			svc := users.NewServiceWithCredentials(repo, auth.HashInitialPassword)
+			store := auth.NewRepository(dep.DB)
+			if cfg.Security.Auth.Store == "redis" {
+				store.UseRedis(dep.Redis.RDB())
+			}
+			a := auth.NewHandler(auth.ConfiguredService(store, svc, cfg.Security.Key, dep.Mailer, cfg.Security.Auth), cfg.Security.Cookies)
 			a.RegisterRoutes(api)
-			handler.RegisterRoutes(api.Group("", a.Require, auth.Admin))
+			users.NewHandler(svc, logger).RegisterRoutes(api.Group("", a.Require, auth.Admin))
 		} else if !cfg.Restricted() {
-			handler.RegisterRoutes(api)
+			users.NewHandler(users.NewService(repo), logger).RegisterRoutes(api)
 		}
 	}
 	return newHTTPServer(cfg, logger, readinessChecks, register, limit)

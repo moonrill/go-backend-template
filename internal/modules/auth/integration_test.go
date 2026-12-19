@@ -90,6 +90,24 @@ func TestAuthLifecycle(t *testing.T) {
 		if w.Code != status {
 			t.Fatalf("%s %s: got %d want %d", method, path, w.Code, status)
 		}
+		var envelope struct {
+			Success *bool
+			Data    json.RawMessage
+			Error   *struct {
+				Code, Message string
+				ID            string `json:"request_id"`
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || envelope.Success == nil || *envelope.Success != (status < 400) {
+			t.Fatalf("%s %s: invalid response envelope", method, path)
+		}
+		if status < 400 {
+			if len(envelope.Data) == 0 || string(envelope.Data) == "null" || envelope.Error != nil {
+				t.Fatalf("%s: expected data only", path)
+			}
+		} else if e := envelope.Error; e == nil || e.Code == "" || e.Message == "" || e.ID == "" || e.ID != w.Header().Get("X-Request-ID") || envelope.Data != nil {
+			t.Fatalf("%s: invalid error", path)
+		}
 		return w.Body.String()
 	}
 	exec := func(query string) {
@@ -104,7 +122,13 @@ func TestAuthLifecycle(t *testing.T) {
 	for _, field := range []string{`"role":"admin"`, `"is_active":true`} {
 		call("POST", "auth/register", strings.TrimSuffix(account, "}")+","+field+"}", "", 400)
 	}
-	call("POST", "auth/register", account, "", 201)
+	registered := call("POST", "auth/register", account, "", 201)
+	var created struct {
+		Data struct{ ID, Role, Email string }
+	}
+	if json.Unmarshal([]byte(registered), &created) != nil || created.Data.ID == "" || created.Data.Role != "user" || created.Data.Email != "a@example.test" || strings.Contains(registered, "password") {
+		t.Fatal("incorrect registration response")
+	}
 	call("POST", "auth/register", account, "", 409)
 	call("POST", "auth/register", strings.Replace(account, "a@", "b@", 1), "", 201)
 	var other string
@@ -126,7 +150,7 @@ func TestAuthLifecycle(t *testing.T) {
 	call("PATCH", "auth/me", profile, a.Access, 200)
 	call("PATCH", "auth/me", `{"role":"admin"}`, a.Access, 400)
 	call("PATCH", "auth/me", `{"is_active":false}`, a.Access, 400)
-	for _, role := range []string{"", "member", "viewer", "admin"} {
+	for _, role := range []string{"", "user", "admin"} {
 		access, status := a.Access, 403
 		if role == "" {
 			access = ""
@@ -140,18 +164,65 @@ func TestAuthLifecycle(t *testing.T) {
 			want               int
 		}{
 			{"GET", "users", "", 200}, {"POST", "users", `{"email":"c@example.test","full_name":"Example"}`, 201},
-			{"GET", "users/" + other, "", 200}, {"PATCH", "users/" + other, `{"role":"viewer"}`, 200}, {"DELETE", "users/" + other, "", 204},
+			{"GET", "users/" + other, "", 200}, {"PATCH", "users/" + other, `{"role":"admin"}`, 200}, {"DELETE", "users/" + other, "", 200},
 		} {
 			if role == "admin" {
 				status = op.want
 			}
 			call(op.method, op.path, op.body, access, status)
 		}
-		if role == "viewer" {
-			call("PATCH", "auth/me", profile, access, 403)
+		if role != "" {
+			call("PATCH", "auth/me", profile, access, 200)
 		}
 	}
-	exec("UPDATE users SET role='member' WHERE email='a@example.test'")
+
+	// Admin can provision a password atomically.
+	{
+		const loginBody = `{"email":"d@example.test","password":"demo-password-1"}`
+		const payload = `{"email":"d@example.test","full_name":"User D","role":"user","password":"demo-password-1"}`
+		call("POST", "users", strings.Replace(payload, "demo-password-1", "short", 1), a.Access, 400)
+		// Reject the second insert only. The user must not survive the failed transaction.
+		exec("ALTER TABLE auth_credentials ADD CONSTRAINT fail_insert CHECK (false) NOT VALID")
+		call("POST", "users", payload, a.Access, 500)
+		exec("ALTER TABLE auth_credentials DROP CONSTRAINT fail_insert")
+		var count int
+		if err := db.QueryRow(t.Context(), "SELECT count(*) FROM users WHERE email='d@example.test'").Scan(&count); err != nil || count != 0 {
+			t.Fatalf("partial insert: %d %v", count, err)
+		}
+		check := func(body string, verified bool) string {
+			t.Helper()
+			if strings.Contains(body, "password") || strings.Contains(body, "$2a$") {
+				t.Fatal("exposed credentials")
+			}
+			var obj struct{ Data map[string]any }
+			if err := json.Unmarshal([]byte(body), &obj); err != nil {
+				t.Fatal(err)
+			}
+			at, ok := obj.Data["email_verified_at"]
+			if !ok || obj.Data["email_verified"] != verified || (at != nil) != verified {
+				t.Fatal("unexpected verification fields")
+			}
+			return obj.Data["id"].(string)
+		}
+		id := check(call("POST", "users", payload, a.Access, 201), false)
+		call("POST", "users", payload, a.Access, 409)
+		user := tokens(call("POST", "auth/login", loginBody, "", 200))
+		check(call("GET", "auth/me", "", user.Access, 200), false)
+		call("POST", "users", payload, user.Access, 403)
+		call("POST", "auth/request-verification", `{"email":"d@example.test"}`, "", 202)
+		verify, _ := json.Marshal(auth.VerifyRequest{Token: mail["d@example.testverify"]})
+		call("POST", "auth/verify-email", string(verify), "", 200)
+		check(call("GET", "auth/me", "", user.Access, 200), true)
+		check(call("GET", "users/"+id, "", a.Access, 200), true)
+		list := call("GET", "users?search=d%40example.test", "", a.Access, 200)
+		if !strings.Contains(list, `"email_verified":true`) || strings.Contains(list, "password") {
+			t.Fatal("unexpected list")
+		}
+		check(call("PATCH", "users/"+id, `{"full_name":"Changed"}`, a.Access, 200), true)
+		check(call("PATCH", "users/"+id, `{"email":"renamed@example.test"}`, a.Access, 200), false)
+		call("GET", "auth/me", "", user.Access, 401)
+	}
+	exec("UPDATE users SET role='user' WHERE email='a@example.test'")
 	call("GET", "users", "", a.Access, 403)
 	refresh := func(raw string) string { return `{"refresh_token":"` + raw + `"}` }
 	results := make(chan *httptest.ResponseRecorder, 2)
@@ -167,27 +238,27 @@ func TestAuthLifecycle(t *testing.T) {
 	}
 	rotated := tokens(x.Body.String())
 	call("POST", "auth/refresh", refresh(a.Refresh), "", 401)
-	call("POST", "auth/logout", "", rotated.Access, 204)
+	call("POST", "auth/logout", "", rotated.Access, 200)
 	call("POST", "auth/refresh", refresh(rotated.Refresh), "", 401)
 	call("GET", "auth/me", "", a.Access, 401)
 	a, b := login(), login()
-	call("POST", "auth/logout-all", "", a.Access, 204)
+	call("POST", "auth/logout-all", "", a.Access, 200)
 	call("GET", "auth/me", "", b.Access, 401)
 	a = login()
 	exec("UPDATE auth_sessions SET expires_at=now()-interval '1 minute'")
 	call("POST", "auth/refresh", refresh(a.Refresh), "", 401)
 	call("GET", "auth/me", "", a.Access, 401)
 	a = login()
-	call("POST", "auth/change-password", `{"current_password":"demo-password-1","new_password":"demo-password-2"}`, a.Access, 204)
+	call("POST", "auth/change-password", `{"current_password":"demo-password-1","new_password":"demo-password-2"}`, a.Access, 200)
 	call("GET", "auth/me", "", a.Access, 401)
 	call("POST", "auth/login", credentials, "", 401)
 	call("POST", "auth/request-verification", email, "", 202)
 	verify := `{"token":"` + mail["a@example.testverify"] + `"}`
-	call("POST", "auth/verify-email", verify, "", 204)
+	call("POST", "auth/verify-email", verify, "", 200)
 	call("POST", "auth/verify-email", verify, "", 401)
 	call("POST", "auth/forgot-password", email, "", 202)
 	reset := `{"new_password":"demo-password-1","token":"` + mail["a@example.testreset"] + `"}`
-	call("POST", "auth/reset-password", reset, "", 204)
+	call("POST", "auth/reset-password", reset, "", 200)
 	call("POST", "auth/reset-password", reset, "", 401)
 	a = login()
 	exec("UPDATE users SET is_active=false WHERE email='a@example.test'")
@@ -200,7 +271,7 @@ func TestAuthLifecycle(t *testing.T) {
 	call("POST", "auth/login", legacy, "", 401)
 	call("POST", "auth/forgot-password", strings.Replace(email, "a@", "c@", 1), "", 202)
 	legacyReset := strings.Replace(reset, mail["a@example.testreset"], mail["c@example.testreset"], 1)
-	call("POST", "auth/reset-password", legacyReset, "", 204)
+	call("POST", "auth/reset-password", legacyReset, "", 200)
 	legacyLogin := tokens(call("POST", "auth/login", legacy, "", 200))
 	exec("UPDATE users SET deleted_at=now() WHERE email='c@example.test'")
 	call("GET", "auth/me", "", legacyLogin.Access, 401)
@@ -218,7 +289,7 @@ func TestAuthLifecycle(t *testing.T) {
 	req.Header.Set("X-CSRF", "1")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
-	if w.Code != 204 || len(w.Result().Cookies()) != 2 || w.Body.Len() != 0 {
+	if w.Code != 200 || len(w.Result().Cookies()) != 2 || strings.Contains(w.Body.String(), "token") || !strings.Contains(w.Body.String(), `"expires_in":600`) {
 		t.Fatal("cookie login")
 	}
 	for _, cookie := range w.Result().Cookies() {

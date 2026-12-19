@@ -4,41 +4,42 @@ import "github.com/gin-gonic/gin"
 
 // PageMeta describes pagination metadata for list responses.
 type PageMeta struct {
-	Page       int   `json:"page"`
-	PageSize   int   `json:"page_size"`
-	TotalItems int64 `json:"total_items"`
-	TotalPages int   `json:"total_pages"`
+	Page       int   `json:"page" validate:"required"`
+	PageSize   int   `json:"page_size" validate:"required"`
+	TotalItems int64 `json:"total_items" validate:"required"`
+	TotalPages int   `json:"total_pages" validate:"required"`
 }
 
 // FieldError describes a validation error on a specific request field or query parameter.
 type FieldError struct {
-	Field   string `json:"field" example:"email"`
-	Message string `json:"message" example:"email is required"`
+	Field   string `json:"field" example:"email" validate:"required"`
+	Message string `json:"message" example:"email is required" validate:"required"`
 }
 
 // ErrorResponse represents a standard error response envelope.
 type ErrorResponse struct {
-	Success bool      `json:"success" example:"false"`
-	Error   ErrorInfo `json:"error"`
+	Success bool      `json:"success" example:"false" validate:"required"`
+	Error   ErrorInfo `json:"error" validate:"required"`
 }
 
 // HealthResponse represents a standard health check response envelope.
 type HealthResponse struct {
-	Success bool       `json:"success" example:"true"`
-	Data    HealthData `json:"data"`
+	Success bool       `json:"success" example:"true" validate:"required"`
+	Data    HealthData `json:"data" validate:"required"`
 }
 
 // ErrorInfo represents structured error details in an error envelope.
 type ErrorInfo struct {
-	Code      string       `json:"code" example:"VALIDATION_ERROR"`
-	Message   string       `json:"message" example:"Request validation failed"`
-	RequestID string       `json:"request_id" example:"req_12345678-abcd"`
-	Details   []FieldError `json:"details,omitempty"`
+	Code      string            `json:"code" example:"VALIDATION_ERROR" validate:"required"`
+	Message   string            `json:"message" example:"Request validation failed" validate:"required"`
+	RequestID string            `json:"request_id" example:"req_12345678-abcd" validate:"required"`
+	Checks    map[string]string `json:"checks,omitempty"`
+	Details   []FieldError      `json:"details,omitempty"`
 }
 
 // HealthData represents the status response payload of a health check.
 type HealthData struct {
-	Status string            `json:"status" example:"live"`
+	Status string            `json:"status" example:"live" validate:"required"`
 	Checks map[string]string `json:"checks,omitempty"`
 }
 
@@ -59,18 +60,24 @@ func JSONPaginated(c *gin.Context, status int, data any, meta PageMeta) {
 	})
 }
 
-// JSONError writes a standard JSON error envelope.
+// MessageResponse acknowledges an action that has no resource to return.
+type MessageResponse struct {
+	Success bool        `json:"success" validate:"required" example:"true"`
+	Data    MessageData `json:"data" validate:"required"`
+}
+type MessageData struct {
+	Message string `json:"message" validate:"required" example:"Request accepted"`
+}
+
+func JSONMessage(c *gin.Context, status int, message string) {
+	JSONSuccess(c, status, MessageData{Message: message})
+}
+
 func JSONError(c *gin.Context, status int, code, message string, details ...FieldError) {
-	errObj := gin.H{
-		"code":       code,
-		"message":    message,
-		"request_id": c.GetString("request_id"),
-	}
-	if len(details) > 0 {
-		errObj["details"] = details
-	}
-	c.JSON(status, gin.H{
-		"success": false,
-		"error":   errObj,
-	})
+	JSONErrorInfo(c, status, ErrorInfo{Code: code, Message: message, Details: details})
+}
+
+func JSONErrorInfo(c *gin.Context, status int, info ErrorInfo) {
+	info.RequestID = c.GetString("request_id")
+	c.JSON(status, ErrorResponse{Success: false, Error: info})
 }

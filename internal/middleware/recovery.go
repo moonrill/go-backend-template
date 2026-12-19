@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/moonrill/go-backend-template/internal/shared/httpx"
 )
 
 func Recovery(logger *slog.Logger) gin.HandlerFunc {
@@ -17,13 +18,9 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 			"path", c.FullPath(),
 			"panic", "redacted",
 		)
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"error": gin.H{
-				"code":       "INTERNAL_ERROR",
-				"message":    "An unexpected error occurred",
-				"request_id": reqID,
-			},
-		})
+		c.Abort()
+		if !c.Writer.Written() {
+			httpx.JSONError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "An unexpected error occurred")
+		}
 	})
 }

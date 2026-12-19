@@ -35,7 +35,7 @@ func newFakeRepo() *fakeRepo {
 	}
 }
 
-func (f *fakeRepo) Create(_ context.Context, arg users.User) (users.User, error) {
+func (f *fakeRepo) Create(_ context.Context, arg users.User, _ string) (users.User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -257,12 +257,12 @@ func TestUsersHandlerCRUDAndValidation(t *testing.T) {
 		t.Fatalf("GET /api/users status = %d, want 200", rec.Code)
 	}
 
-	// 12. DELETE succeeds with 204 and subsequent DELETE returns 404
+	// 12. DELETE succeeds with 200 and subsequent DELETE returns 404
 	req = httptest.NewRequest(http.MethodDelete, "/api/users/"+userID, nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("DELETE status = %d, want 204", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE status = %d, want 200", rec.Code)
 	}
 
 	req = httptest.NewRequest(http.MethodDelete, "/api/users/"+userID, nil)
@@ -314,12 +314,6 @@ func TestUsersHTTPContract(t *testing.T) {
 		if w.Code != status {
 			t.Fatalf("%s %s: got %d %s, want %d", method, path, w.Code, w.Body, status)
 		}
-		if status == 204 {
-			if w.Body.Len() != 0 {
-				t.Fatal("expected no content")
-			}
-			return nil
-		}
 		var v map[string]any
 		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || v["success"] != (status < 400) {
 			t.Fatalf("invalid envelope %s", w.Body)
@@ -336,13 +330,13 @@ func TestUsersHTTPContract(t *testing.T) {
 	empty()
 	const payload = `{"email":"Test@example.com","full_name":" Jane "}`
 	user := request("POST", "", payload, 201)["data"].(map[string]any)
-	if len(user) != 7 || user["role"] != "member" || user["is_active"] != true || user["email"] != "test@example.com" || user["full_name"] != "Jane" || user["created_at"] == nil || user["updated_at"] == nil {
+	if len(user) != 9 || user["email_verified"] != false || user["email_verified_at"] != nil || user["role"] != "user" || user["is_active"] != true || user["email"] != "test@example.com" || user["full_name"] != "Jane" || user["created_at"] == nil || user["updated_at"] == nil {
 		t.Fatal(user)
 	}
 	path := "/" + user["id"].(string)
 	request("PATCH", path, `{"is_active":false}`, 200)
-	updated := request("PATCH", path, `{"role":"viewer"}`, 200)["data"].(map[string]any)
-	if updated["is_active"] != false || updated["email"] != user["email"] || updated["role"] != "viewer" {
+	updated := request("PATCH", path, `{"role":"admin"}`, 200)["data"].(map[string]any)
+	if updated["is_active"] != false || updated["email"] != user["email"] || updated["role"] != "admin" {
 		t.Fatal(updated)
 	}
 	for _, tc := range []struct {
@@ -350,9 +344,13 @@ func TestUsersHTTPContract(t *testing.T) {
 		status             int
 		code, field        string
 	}{
+		{"GET", "?role=viewer", "", 400, "VALIDATION_ERROR", "role"},
+		{"PATCH", path, `{"role":"member"}`, 400, "VALIDATION_ERROR", "role"},
+		{"POST", "", `{"email":"old@example.test","full_name":"Old Role","role":"viewer"}`, 400, "VALIDATION_ERROR", "role"},
 		{"GET", "/bad", "", 400, "VALIDATION_ERROR", "id"},
 		{"GET", "?page_size=101", "", 400, "VALIDATION_ERROR", "page_size"},
 		{"PATCH", path, "{}", 400, "VALIDATION_ERROR", "body"},
+		{"POST", "", strings.TrimSuffix(payload, "}") + `,"password":"ExamplePassword123!"}`, 400, "VALIDATION_ERROR", "password"},
 		{"POST", "", payload + "{}", 400, "INVALID_JSON", ""},
 		{"PATCH", path, `{"extra":1}`, 400, "INVALID_JSON", ""},
 		{"POST", "", `{"full_name":"` + strings.Repeat("x", 65536) + `"}`, 413, "PAYLOAD_TOO_LARGE", ""},
@@ -371,7 +369,9 @@ func TestUsersHTTPContract(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	request("DELETE", path, "", 204)
+	if request("DELETE", path, "", 200)["data"].(map[string]any)["message"] != "User deleted" {
+		t.Fatal("missing delete confirmation")
+	}
 	if request("GET", path, "", 404)["error"].(map[string]any)["code"] != "NOT_FOUND" {
 		t.Fatal("deleted user visible")
 	}

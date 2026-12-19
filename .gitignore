@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+!.env.full.example
 bin/
 dist/
 coverage.out
@@ -10,3 +11,7 @@ coverage.html
 .idea/
 .vscode/
 .agents/skills/
+/api
+/api.exe
+/docs/swagger.json
+/docs/swagger.yaml

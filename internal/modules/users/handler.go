@@ -31,9 +31,10 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 }
 
 // List godoc
-// @Summary List users
+// @Summary [Admin] List users
 // @Description Retrieves a paginated list of users with optional filtering, searching, and sorting.
 // @Tags Users
+// @Failure 503 {object} httpx.ErrorResponse "Rate limit service unavailable"
 // @Security BearerAuth
 // @Failure 401 {object} httpx.ErrorResponse "Authentication required"
 // @Failure 403 {object} httpx.ErrorResponse "Admin required"
@@ -41,9 +42,9 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 // @Produce json
 // @Param page query int false "Page number" default(1) minimum(1)
 // @Param page_size query int false "Page size" default(20) minimum(1) maximum(100)
-// @Param role query string false "Filter by user role" Enums(admin, member, viewer)
+// @Param role query string false "Filter by user role" Enums(admin, user)
 // @Param is_active query bool false "Filter by active status"
-// @Param search query string false "Search query matching full name or email (max 100 characters)"
+// @Param search query string false "Search query matching full name or email (max 100 characters)" maxlength(100)
 // @Param sort_by query string false "Field to sort by" Enums(created_at, full_name, email) default(created_at)
 // @Param sort_order query string false "Sort order direction" Enums(asc, desc) default(desc)
 // @Success 200 {object} UserListResponse "Paginated list of users"
@@ -72,15 +73,16 @@ func (h *Handler) List(c *gin.Context) {
 	}
 	data := make([]UserResponse, len(items))
 	for i, item := range items {
-		data[i] = UserResponse(item)
+		data[i] = NewUserResponse(item)
 	}
 	httpx.JSONPaginated(c, http.StatusOK, data, httpx.PageMeta(meta))
 }
 
 // GetByID godoc
-// @Summary Get user by ID
+// @Summary [Admin] Get user by ID
 // @Description Fetches a single user record by its canonical UUID.
 // @Tags Users
+// @Failure 503 {object} httpx.ErrorResponse "Rate limit service unavailable"
 // @Security BearerAuth
 // @Failure 401 {object} httpx.ErrorResponse "Authentication required"
 // @Failure 403 {object} httpx.ErrorResponse "Admin required"
@@ -98,13 +100,14 @@ func (h *Handler) GetByID(c *gin.Context) {
 		h.writeError(c, err)
 		return
 	}
-	httpx.JSONSuccess(c, http.StatusOK, UserResponse(user))
+	httpx.JSONSuccess(c, http.StatusOK, NewUserResponse(user))
 }
 
 // Create godoc
-// @Summary Create a user
-// @Description Creates a new user record.
+// @Summary [Admin] Create a user
+// @Description Admin only with authentication enabled. Optional password (12-72 bytes) enables immediate login for active accounts. Omit for reset-based enrollment.
 // @Tags Users
+// @Failure 503 {object} httpx.ErrorResponse "Rate limit service unavailable"
 // @Security BearerAuth
 // @Failure 401 {object} httpx.ErrorResponse "Authentication required"
 // @Failure 403 {object} httpx.ErrorResponse "Admin required"
@@ -117,6 +120,7 @@ func (h *Handler) GetByID(c *gin.Context) {
 // @Failure 409 {object} httpx.ErrorResponse "Email address already exists"
 // @Failure 413 {object} httpx.ErrorResponse "Request body exceeds maximum allowed size"
 // @Failure 500 {object} httpx.ErrorResponse "Internal server error"
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /users [post]
 func (h *Handler) Create(c *gin.Context) {
 	var req CreateUserRequest
@@ -129,13 +133,14 @@ func (h *Handler) Create(c *gin.Context) {
 		h.writeError(c, err)
 		return
 	}
-	httpx.JSONSuccess(c, http.StatusCreated, UserResponse(user))
+	httpx.JSONSuccess(c, http.StatusCreated, NewUserResponse(user))
 }
 
 // Update godoc
-// @Summary Update a user
-// @Description Partially updates an existing user record. At least one field must be provided.
+// @Summary [Admin] Update a user
+// @Description Partially updates an existing user record. At least one non-null field is required. Changing email clears verification and revokes sessions. Password changes use the auth endpoints.
 // @Tags Users
+// @Failure 503 {object} httpx.ErrorResponse "Rate limit service unavailable"
 // @Security BearerAuth
 // @Failure 401 {object} httpx.ErrorResponse "Authentication required"
 // @Failure 403 {object} httpx.ErrorResponse "Admin required"
@@ -150,6 +155,7 @@ func (h *Handler) Create(c *gin.Context) {
 // @Failure 409 {object} httpx.ErrorResponse "Email address already exists"
 // @Failure 413 {object} httpx.ErrorResponse "Request body exceeds maximum allowed size"
 // @Failure 500 {object} httpx.ErrorResponse "Internal server error"
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /users/{id} [patch]
 func (h *Handler) Update(c *gin.Context) {
 	var req UpdateUserRequest
@@ -162,41 +168,39 @@ func (h *Handler) Update(c *gin.Context) {
 		h.writeError(c, err)
 		return
 	}
-	httpx.JSONSuccess(c, http.StatusOK, UserResponse(user))
+	httpx.JSONSuccess(c, http.StatusOK, NewUserResponse(user))
 }
 
 // Delete godoc
-// @Summary Delete a user
-// @Description Deletes a user record by UUID.
+// @Summary [Admin] Delete a user
+// @Description Soft-deletes a user by UUID and revokes sessions.
 // @Tags Users
+// @Failure 503 {object} httpx.ErrorResponse "Rate limit service unavailable"
 // @Security BearerAuth
 // @Failure 401 {object} httpx.ErrorResponse "Authentication required"
 // @Failure 403 {object} httpx.ErrorResponse "Admin required"
 // @Failure 429 {object} httpx.ErrorResponse "Rate limited"
 // @Produce json
 // @Param id path string true "User UUID" format(uuid)
-// @Success 204 "User deleted successfully"
+// @Success 200 {object} httpx.MessageResponse "User deleted successfully"
 // @Failure 400 {object} httpx.ErrorResponse "Invalid UUID format"
 // @Failure 404 {object} httpx.ErrorResponse "User not found"
 // @Failure 500 {object} httpx.ErrorResponse "Internal server error"
+// @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
 // @Router /users/{id} [delete]
 func (h *Handler) Delete(c *gin.Context) {
 	if err := h.service.Delete(c.Request.Context(), c.Param("id")); err != nil {
 		h.writeError(c, err)
 		return
 	}
-	c.Status(http.StatusNoContent)
+	httpx.JSONMessage(c, http.StatusOK, "User deleted")
 }
 
 func (h *Handler) writeError(c *gin.Context, err error) {
-	var valErr *ValidationError
+	if WriteValidationError(c, err) {
+		return
+	}
 	switch {
-	case errors.As(err, &valErr):
-		details := make([]httpx.FieldError, len(valErr.Fields))
-		for i, f := range valErr.Fields {
-			details[i] = httpx.FieldError(f)
-		}
-		httpx.JSONError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Request validation failed", details...)
 	case errors.Is(err, ErrUserNotFound):
 		httpx.JSONError(c, http.StatusNotFound, "NOT_FOUND", "User not found")
 	case errors.Is(err, ErrEmailConflict):
@@ -212,4 +216,18 @@ func (h *Handler) writeError(c *gin.Context, err error) {
 		}
 		httpx.JSONError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "An unexpected error occurred")
 	}
+}
+
+// WriteValidationError writes field errors shared by registration and user management.
+func WriteValidationError(c *gin.Context, err error) bool {
+	var valErr *ValidationError
+	if !errors.As(err, &valErr) {
+		return false
+	}
+	details := make([]httpx.FieldError, len(valErr.Fields))
+	for i, f := range valErr.Fields {
+		details[i] = httpx.FieldError(f)
+	}
+	httpx.JSONError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Request validation failed", details...)
+	return true
 }

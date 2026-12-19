@@ -110,7 +110,7 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 
 	newName := "Alice Updated"
-	newRole := "member"
+	newRole := "user"
 	updated, err := queries.UpdateUser(ctx, sqlc.UpdateUserParams{
 		ID:       created.ID,
 		FullName: &newName,
@@ -150,25 +150,40 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 
 	testAtomicQueries(t, ctx, pool)
-	// Roll back auth while retaining users, then upgrade a database with existing accounts.
+	// Rolling back auth must leave the users module intact.
+	if _, err := pool.Exec(ctx, "UPDATE users SET email_verified_at=now() WHERE id=$1", created.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := postgres.RollbackMigration(ctx, pool); err != nil {
 		t.Fatal(err)
+	}
+	var authObjects int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relname LIKE 'auth_%'").Scan(&authObjects); err != nil || authObjects != 0 {
+		t.Fatalf("auth relations after rollback: %d, %v", authObjects, err)
+	}
+	var defaultRole string
+	if err := pool.QueryRow(ctx, "INSERT INTO users(email,full_name) VALUES ('default@example.com','Default User') RETURNING role").Scan(&defaultRole); err != nil || defaultRole != "user" {
+		t.Fatal("unexpected default role", defaultRole, err)
+	}
+	for _, legacy := range []string{"viewer", "member"} {
+		if _, err := pool.Exec(ctx, "UPDATE users SET role=$1 WHERE email='default@example.com'", legacy); err == nil {
+			t.Fatal("accepted legacy role", legacy)
+		}
 	}
 	if err := postgres.ApplyMigrations(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	var retained bool
-	if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1)", created.ID).Scan(&retained); err != nil || !retained {
+	if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND email_verified_at IS NOT NULL)", created.ID).Scan(&retained); err != nil || !retained {
 		t.Fatalf("upgrade lost user: %v", err)
 	}
-	if err := postgres.RollbackMigration(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
-	if err := postgres.RollbackMigration(ctx, pool); err != nil {
-		t.Fatalf("RollbackMigration() error = %v", err)
+	for range 2 {
+		if err := postgres.RollbackMigration(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := postgres.RollbackMigration(ctx, pool); !errors.Is(err, postgres.ErrNoMigrations) {
-		t.Fatalf("second RollbackMigration() error = %v, want ErrNoMigrations", err)
+		t.Fatalf("extra RollbackMigration() error = %v, want ErrNoMigrations", err)
 	}
 
 	// Re-apply migrations after rollback to verify full up -> down -> up cycle.
@@ -209,7 +224,7 @@ func testAtomicQueries(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 				if got != op {
 					t.Fatal("lost caller context")
 				}
-				input := sqlc.CreateUserParams{Email: "first@example.test", FullName: "First", Role: "member", IsActive: true}
+				input := sqlc.CreateUserParams{Email: "first@example.test", FullName: "First", Role: "user", IsActive: true}
 				if _, err := q.CreateUser(got, input); err != nil {
 					return err
 				}

@@ -1,6 +1,6 @@
 # Architecture
 
-This is a feature-based modular monolith. The API can start without PostgreSQL, Redis, or MinIO. Each enabled integration contributes a readiness check. The users routes require both an enabled database and a non-nil pool.
+This is a feature-based modular monolith. The API can start without PostgreSQL, Redis, or MinIO. Each enabled integration contributes a readiness check. The users routes require an enabled database, a non-nil pool and migration 000001. Authentication also requires 000002. User reads include users.email_verified_at directly. Users without credentials are included.
 
 The [auth module](authentication.md) follows the same flat structure. Its PostgreSQL adapter uses generated [auth queries](../internal/platform/postgres/queries/auth.sql) and transaction-bound queries for session creation and password changes. In staging and production the users module is omitted unless auth is enabled. With auth enabled only administrators can use the management routes.
 
@@ -30,6 +30,8 @@ For GET /api/users/{id}, request middleware assigns the request ID. The handler 
 | postgres.go | Map sqlc parameters and records, preserve causes for internal diagnostics and classify known database errors. |
 | dto.go and handler.go | Strict JSON decoding, DTO conversions, routing and translation of errors to the [HTTP contract](openapi.yaml). |
 
+JSON responses always include success. On success, data contains a resource, a list with top-level meta, or a confirmation object with message. On failure, error contains code, message and request_id, with optional details for validation or checks for readiness. Unknown routes and unsupported methods follow the same format. See [OpenAPI](openapi.yaml). Clients previously expecting 204 for actions such as DELETE must now handle 200 with JSON. CORS preflight still uses 204. Metrics, redirects and Swagger assets keep their native formats.
+
 PATCH uses pointers so an omitted field remains unchanged and an explicit false is applied. A list with no matches returns an empty array. Validation errors include field details, and client errors carry the same request ID as the response header. Unexpected driver details stay out of the response.
 
 ## Adding a module
@@ -50,4 +52,4 @@ Single reads use the pool directly. No extra transaction is introduced for GET b
 
 ## Verification
 
-Run `go test ./internal/modules/users -run TestServiceWithoutAdapters` to exercise the service with a fake repository. Run go test ./... for the full suite. Configure TEST_DATABASE_URL with a dedicated test database for [integration tests](testing.md) and the [read benchmark](phase-1-benchmark.md). Integration tests use temporary schemas and remove them before closing the administrative connection.
+Run `go test ./internal/modules/users -run TestServiceWithoutAdapters` to exercise the service with a fake repository. Run go test ./... for the full suite. Configure TEST_DATABASE_URL with a dedicated test database for [integration tests](testing.md) and the [read benchmark](testing.md#postgresql-read-benchmark). Integration tests use temporary schemas and remove them before closing the administrative connection.

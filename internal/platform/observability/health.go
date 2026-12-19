@@ -32,10 +32,7 @@ func NewHealthHandler(checks ...ReadinessCheck) *HealthHandler {
 // @Success 200 {object} httpx.HealthResponse "Process is live"
 // @Router /health/live [get]
 func (h *HealthHandler) Live(c *gin.Context) {
-	c.JSON(http.StatusOK, httpx.HealthResponse{
-		Success: true,
-		Data:    httpx.HealthData{Status: "live"},
-	})
+	httpx.JSONSuccess(c, http.StatusOK, httpx.HealthData{Status: "live"})
 }
 
 // Ready godoc
@@ -48,10 +45,7 @@ func (h *HealthHandler) Live(c *gin.Context) {
 // @Router /health/ready [get]
 func (h *HealthHandler) Ready(c *gin.Context) {
 	if len(h.checks) == 0 {
-		c.JSON(http.StatusOK, httpx.HealthResponse{
-			Success: true,
-			Data:    httpx.HealthData{Status: "ready"},
-		})
+		httpx.JSONSuccess(c, http.StatusOK, httpx.HealthData{Status: "ready"})
 		return
 	}
 
@@ -70,23 +64,12 @@ func (h *HealthHandler) Ready(c *gin.Context) {
 	}
 
 	if !allReady {
-		c.JSON(http.StatusServiceUnavailable, gin.H{
-			"success": false,
-			"error": gin.H{
-				"code":       "SERVICE_UNAVAILABLE",
-				"message":    "One or more required dependencies are unavailable",
-				"request_id": c.GetString("request_id"),
-				"checks":     results,
-			},
-		})
+		httpx.JSONErrorInfo(c, http.StatusServiceUnavailable, httpx.ErrorInfo{Code: "SERVICE_UNAVAILABLE", Message: "One or more required dependencies are unavailable", Checks: results})
 		return
 	}
 
-	c.JSON(http.StatusOK, httpx.HealthResponse{
-		Success: true,
-		Data: httpx.HealthData{
-			Status: "ready",
-			Checks: results,
-		},
+	httpx.JSONSuccess(c, http.StatusOK, httpx.HealthData{
+		Status: "ready",
+		Checks: results,
 	})
 }

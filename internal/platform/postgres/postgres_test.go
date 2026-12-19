@@ -84,10 +84,7 @@ func TestLoadMigrationPairs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadMigrationPairs() error = %v", err)
 	}
-	if len(pairs) == 0 {
-		t.Fatal("expected at least one embedded migration pair")
-	}
-	if pairs[0].version != 1 || pairs[0].upFile == "" || pairs[0].downFile == "" {
-		t.Fatalf("unexpected first migration pair: %+v", pairs[0])
+	if len(pairs) < 2 || pairs[0].version != 1 || pairs[0].name != "create_users" || pairs[1].version != 2 || pairs[1].name != "create_auth" {
+		t.Fatalf("unexpected migration baseline: %+v", pairs)
 	}
 }

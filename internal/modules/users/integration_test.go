@@ -125,8 +125,8 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	// Seed 3 users via HTTP POST /api/users
 	seedPayloads := []string{
 		`{"email":"charlie@example.com","full_name":"Charlie Admin","role":"admin","is_active":true}`,
-		`{"email":"alice@example.com","full_name":"Alice Member","role":"member","is_active":true}`,
-		`{"email":"bob@example.com","full_name":"Bob Viewer","role":"viewer","is_active":false}`,
+		`{"email":"alice@example.com","full_name":"Alice User","role":"user","is_active":true}`,
+		`{"email":"bob@example.com","full_name":"Bob User","role":"user","is_active":false}`,
 	}
 	var createdIDs []string
 	for _, payload := range seedPayloads {
@@ -191,8 +191,8 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	req = httptest.NewRequest(http.MethodDelete, "/api/users/"+targetID, nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("DELETE status = %d, want 204", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE status = %d, want 200", rec.Code)
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/users/"+targetID, nil)

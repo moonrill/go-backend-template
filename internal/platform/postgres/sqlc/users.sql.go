@@ -45,7 +45,7 @@ INSERT INTO users (
 ) VALUES (
     $1, $2, $3, $4
 )
-RETURNING id, email, full_name, role, is_active, created_at, updated_at, deleted_at
+RETURNING id, email, full_name, role, is_active, created_at, updated_at, deleted_at, email_verified_at, auth_version
 `
 
 type CreateUserParams struct {
@@ -72,8 +72,24 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.EmailVerifiedAt,
+		&i.AuthVersion,
 	)
 	return i, err
+}
+
+const createUserCredential = `-- name: CreateUserCredential :exec
+INSERT INTO auth_credentials (user_id, password_hash) VALUES ($1, $2)
+`
+
+type CreateUserCredentialParams struct {
+	UserID       string `json:"user_id"`
+	PasswordHash string `json:"password_hash"`
+}
+
+func (q *Queries) CreateUserCredential(ctx context.Context, arg CreateUserCredentialParams) error {
+	_, err := q.db.Exec(ctx, createUserCredential, arg.UserID, arg.PasswordHash)
+	return err
 }
 
 const deleteUser = `-- name: DeleteUser :execrows
@@ -93,7 +109,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) (int64, error) {
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, full_name, role, is_active, created_at, updated_at, deleted_at
+SELECT id, email, full_name, role, is_active, created_at, updated_at, deleted_at, email_verified_at, auth_version
 FROM users
 WHERE id = $1 AND deleted_at IS NULL
 `
@@ -110,12 +126,14 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.EmailVerifiedAt,
+		&i.AuthVersion,
 	)
 	return i, err
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, email, full_name, role, is_active, created_at, updated_at, deleted_at
+SELECT id, email, full_name, role, is_active, created_at, updated_at, deleted_at, email_verified_at, auth_version
 FROM users
 WHERE
     deleted_at IS NULL
@@ -174,6 +192,8 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.EmailVerifiedAt,
+			&i.AuthVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -194,7 +214,7 @@ SET
     is_active = COALESCE($4, is_active),
     updated_at = NOW()
 WHERE id = $5 AND deleted_at IS NULL
-RETURNING id, email, full_name, role, is_active, created_at, updated_at, deleted_at
+RETURNING id, email, full_name, role, is_active, created_at, updated_at, deleted_at, email_verified_at, auth_version
 `
 
 type UpdateUserParams struct {
@@ -223,6 +243,8 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.EmailVerifiedAt,
+		&i.AuthVersion,
 	)
 	return i, err
 }

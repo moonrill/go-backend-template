@@ -152,7 +152,7 @@ The repository provides a complete local observability stack in `compose.yaml` u
 docker compose --profile monitoring --profile postgres --profile redis --profile minio up -d
 
 # Start only the application and monitoring stack
-docker compose --profile monitoring up -d api
+docker compose --profile monitoring up -d
 ```
 
 ### Accessing the Grafana Dashboard

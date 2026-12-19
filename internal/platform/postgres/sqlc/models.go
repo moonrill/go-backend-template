@@ -8,17 +8,37 @@ import (
 	"time"
 )
 
+type AuthAccount struct {
+	UserID    string    `json:"user_id"`
+	Provider  string    `json:"provider"`
+	Subject   string    `json:"subject"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type AuthAction struct {
 	UserID    string    `json:"user_id"`
 	Purpose   string    `json:"purpose"`
 	TokenHash []byte    `json:"token_hash"`
 	ExpiresAt time.Time `json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type AuthCredential struct {
-	UserID       string     `json:"user_id"`
-	PasswordHash string     `json:"password_hash"`
-	VerifiedAt   *time.Time `json:"verified_at"`
+	UserID       string `json:"user_id"`
+	PasswordHash string `json:"password_hash"`
+}
+
+type AuthFactor struct {
+	UserID    string    `json:"user_id"`
+	Secret    []byte    `json:"secret"`
+	Enabled   bool      `json:"enabled"`
+	LastStep  int64     `json:"last_step"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type AuthFlow struct {
+	StateHash []byte    `json:"state_hash"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type AuthSession struct {
@@ -27,15 +47,21 @@ type AuthSession struct {
 	RefreshHash []byte     `json:"refresh_hash"`
 	ExpiresAt   time.Time  `json:"expires_at"`
 	RevokedAt   *time.Time `json:"revoked_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	IpAddress   string     `json:"ip_address"`
+	UserAgent   string     `json:"user_agent"`
 }
 
 type User struct {
-	ID        string     `json:"id"`
-	Email     string     `json:"email"`
-	FullName  string     `json:"full_name"`
-	Role      string     `json:"role"`
-	IsActive  bool       `json:"is_active"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
-	DeletedAt *time.Time `json:"deleted_at"`
+	ID              string     `json:"id"`
+	Email           string     `json:"email"`
+	FullName        string     `json:"full_name"`
+	Role            string     `json:"role"`
+	IsActive        bool       `json:"is_active"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	DeletedAt       *time.Time `json:"deleted_at"`
+	EmailVerifiedAt *time.Time `json:"email_verified_at"`
+	AuthVersion     int64      `json:"auth_version"`
 }

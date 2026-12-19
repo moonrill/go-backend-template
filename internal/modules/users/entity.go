@@ -11,9 +11,11 @@ type User struct {
 	ID, Email, FullName, Role string
 	IsActive                  bool
 	CreatedAt, UpdatedAt      time.Time
+	EmailVerifiedAt           *time.Time
 }
 
 type CreateInput struct {
+	Password              *string
 	Email, FullName, Role string
 	IsActive              *bool
 }
@@ -66,9 +68,9 @@ func (r *CreateInput) NormalizeAndValidate() error {
 
 	r.Role = strings.ToLower(strings.TrimSpace(r.Role))
 	if r.Role == "" {
-		r.Role = "member"
+		r.Role = "user"
 	} else if !isAllowedRole(r.Role) {
-		fields = append(fields, FieldError{Field: "role", Message: "must be one of: admin, member, viewer"})
+		fields = append(fields, FieldError{Field: "role", Message: "must be one of: admin, user"})
 	}
 
 	if len(fields) > 0 {
@@ -106,7 +108,7 @@ func (r *UpdateInput) NormalizeAndValidate() error {
 		trimmed := strings.ToLower(strings.TrimSpace(*r.Role))
 		r.Role = &trimmed
 		if !isAllowedRole(trimmed) {
-			fields = append(fields, FieldError{Field: "role", Message: "must be one of: admin, member, viewer"})
+			fields = append(fields, FieldError{Field: "role", Message: "must be one of: admin, user"})
 		}
 	}
 
@@ -146,7 +148,7 @@ func ParseListUsersFilter(pageStr, pageSizeStr, roleStr, isActiveStr, searchStr,
 
 	if s := strings.ToLower(strings.TrimSpace(roleStr)); s != "" {
 		if !isAllowedRole(s) {
-			fields = append(fields, FieldError{Field: "role", Message: "must be one of: admin, member, viewer"})
+			fields = append(fields, FieldError{Field: "role", Message: "must be one of: admin, user"})
 		} else {
 			filter.Role = &s
 		}
@@ -195,7 +197,7 @@ func ParseListUsersFilter(pageStr, pageSizeStr, roleStr, isActiveStr, searchStr,
 
 func isAllowedRole(role string) bool {
 	switch role {
-	case "admin", "member", "viewer":
+	case "admin", "user":
 		return true
 	default:
 		return false
