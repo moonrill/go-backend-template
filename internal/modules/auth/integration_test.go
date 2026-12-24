@@ -3,21 +3,17 @@ package auth_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/modules/auth"
-	"github.com/moonrill/go-backend-template/internal/platform/postgres"
 	"github.com/moonrill/go-backend-template/internal/server"
+	"github.com/moonrill/go-backend-template/tests/fixtures"
 )
 
 type inbox map[string]string
@@ -27,44 +23,8 @@ func (m inbox) Send(_ context.Context, email, purpose, raw string) error {
 	return nil
 }
 
-func database(t *testing.T) *pgxpool.Pool {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("set TEST_DATABASE_URL")
-	}
-	ctx := t.Context()
-	admin, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(admin.Close)
-	schema := fmt.Sprintf("test_auth_%d", time.Now().UnixNano())
-	if _, err = admin.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, e := admin.Exec(context.Background(), "DROP SCHEMA "+schema+" CASCADE"); e != nil {
-			t.Error(e)
-		}
-	})
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	db, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	if err = postgres.ApplyMigrations(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	return db
-}
-
 func TestAuthLifecycle(t *testing.T) {
-	db := database(t)
+	db := fixtures.Database(t)
 	mail := inbox{}
 	cfg := config.Config{Environment: "production", Database: config.DatabaseConfig{Enabled: true}, Security: config.SecurityConfig{Enabled: true, Key: strings.Repeat("test", 12), LoginLimit: 100}}
 	newAPI := func() http.Handler {

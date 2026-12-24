@@ -68,5 +68,13 @@ ORDER BY
 LIMIT sqlc.arg('limit')
 OFFSET sqlc.arg('offset');
 
+-- name: ListUsersAfter :many
+SELECT * FROM users
+WHERE deleted_at IS NULL
+  AND created_at <= sqlc.arg('after_time')
+  AND (created_at < sqlc.arg('after_time') OR id > sqlc.arg('after_id'))
+ORDER BY created_at DESC, id ASC
+LIMIT sqlc.arg('limit');
+
 -- name: CreateUserCredential :exec
 INSERT INTO auth_credentials (user_id, password_hash) VALUES ($1, $2);

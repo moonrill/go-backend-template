@@ -2,83 +2,24 @@ package users_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/modules/users"
-	"github.com/moonrill/go-backend-template/internal/platform/postgres"
 	"github.com/moonrill/go-backend-template/internal/server"
 	"github.com/moonrill/go-backend-template/internal/shared/httpx"
 	"github.com/moonrill/go-backend-template/tests/fixtures"
 )
 
 func postgresUsersHandler(t testing.TB) http.Handler {
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("skipping Users PostgreSQL integration test: TEST_DATABASE_URL is not set")
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-	defer cancel()
-
-	adminPool, err := postgres.NewPool(ctx, config.DatabaseConfig{
-		Enabled:        true,
-		URL:            dsn,
-		MaxConns:       2,
-		MinConns:       0,
-		ConnectTimeout: 3 * time.Second,
-	})
-	if err != nil {
-		t.Fatalf("admin NewPool() error = %v", err)
-	}
-	t.Cleanup(adminPool.Close)
-
-	schemaName := fmt.Sprintf("test_users_%d", time.Now().UnixNano())
-	if _, err := adminPool.Exec(ctx, "CREATE SCHEMA "+schemaName); err != nil {
-		t.Fatalf("create test schema: %v", err)
-	}
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanupCancel()
-		if _, err := adminPool.Exec(cleanupCtx, "DROP SCHEMA IF EXISTS "+schemaName+" CASCADE"); err != nil {
-			t.Error(err)
-		}
-	})
-
-	u, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatalf("parse dsn: %v", err)
-	}
-	q := u.Query()
-	q.Set("search_path", schemaName)
-	u.RawQuery = q.Encode()
-
-	pool, err := postgres.NewPool(ctx, config.DatabaseConfig{
-		Enabled:        true,
-		URL:            u.String(),
-		MaxConns:       5,
-		MinConns:       1,
-		ConnectTimeout: 3 * time.Second,
-	})
-	if err != nil {
-		t.Fatalf("NewPool() error = %v", err)
-	}
-	t.Cleanup(pool.Close)
-
-	if err := postgres.ApplyMigrations(ctx, pool); err != nil {
-		t.Fatalf("ApplyMigrations() error = %v", err)
-	}
-
+	pool := fixtures.Database(t)
 	cfg := config.Config{
 		Name:            "test-api",
 		Environment:     "test",
@@ -96,7 +37,7 @@ func postgresUsersHandler(t testing.TB) http.Handler {
 	if _, benchmarking := t.(*testing.B); benchmarking {
 		// Exercise the limiter without exhausting its per-minute budget.
 		cfg.Security.RequestLimit = 1 << 30
-		if _, err := pool.Exec(ctx, fixtures.InsertUsers, 100); err != nil {
+		if _, err := pool.Exec(t.Context(), fixtures.InsertUsers, 100); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -169,7 +110,7 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
 		t.Fatalf("unmarshal list: %v", err)
 	}
-	if listResp.Meta.TotalItems != 3 || listResp.Meta.TotalPages != 2 || len(listResp.Data) != 2 {
+	if listResp.Meta.TotalItems == nil || *listResp.Meta.TotalItems != 3 || listResp.Meta.TotalPages == nil || *listResp.Meta.TotalPages != 2 || len(listResp.Data) != 2 {
 		t.Fatalf("unexpected pagination meta/data: meta=%+v len=%d", listResp.Meta, len(listResp.Data))
 	}
 	if listResp.Data[0].Email != "alice@example.com" || listResp.Data[1].Email != "bob@example.com" {
@@ -183,7 +124,7 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
 		t.Fatalf("unmarshal filtered list: %v", err)
 	}
-	if listResp.Meta.TotalItems != 1 || listResp.Data[0].Email != "charlie@example.com" {
+	if listResp.Meta.TotalItems == nil || *listResp.Meta.TotalItems != 1 || listResp.Data[0].Email != "charlie@example.com" {
 		t.Fatalf("unexpected filtered result: %+v", listResp)
 	}
 
@@ -208,5 +149,46 @@ func TestUsersModulePostgresIntegration(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("GET after DELETE status = %d, want 404", rec.Code)
+	}
+}
+
+func TestCursorPagination(t *testing.T) {
+	pool := fixtures.Database(t)
+	ctx := t.Context()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(fixtures.InsertUsers, 4)
+	exec("UPDATE users SET created_at='2025-01-01T00:00:00Z'")
+	srv, err := server.New(config.Config{Environment: "test", Database: config.DatabaseConfig{Enabled: true}}, slog.Default(), server.Dependencies{DB: pool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func(q string) users.UserListResponse {
+		t.Helper()
+		w := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(w, httptest.NewRequest("GET", "/api/users?page_size=2&"+q, nil))
+		var v users.UserListResponse
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || !v.Success {
+			t.Fatal(w.Code, w.Body)
+		}
+		return v
+	}
+	normal, fast, first := list("page=1"), list("include_total=false"), list("cursor=start")
+	if normal.Meta.TotalItems == nil || *normal.Meta.TotalItems != 4 || fast.Meta.TotalItems != nil || fast.Meta.TotalPages != nil || fast.Meta.Page != 1 || first.Meta.Page != 0 || first.Meta.NextCursor == "" || first.Meta.TotalItems != nil {
+		t.Fatal(normal.Meta, fast.Meta, first.Meta)
+	}
+	if len(first.Data) != 2 || first.Data[0].ID != fixtures.FirstUserID || !reflect.DeepEqual(normal.Data, fast.Data) || !reflect.DeepEqual(first.Data, normal.Data) {
+		t.Fatal(first.Data)
+	}
+	// Delete the boundary row and insert a newer row before requesting page two.
+	exec("UPDATE users SET deleted_at=now() WHERE id=$1", first.Data[1].ID)
+	exec("INSERT INTO users(email,full_name,created_at) VALUES('new@example.test','New User','2025-01-02')")
+	next := list("cursor=" + first.Meta.NextCursor)
+	if len(next.Data) != 2 || next.Data[0].FullName != "Fixture User 3" || next.Data[1].FullName != "Fixture User 4" || next.Meta.NextCursor != "" {
+		t.Fatal(next)
 	}
 }

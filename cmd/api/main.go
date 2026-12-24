@@ -13,9 +13,7 @@ package main
 // @license.name MIT
 // @license.url https://opensource.org/licenses/MIT
 
-// @host localhost:8080
 // @BasePath /api
-// @schemes http https
 
 // @securityDefinitions.apikey BearerAuth
 // @in header
@@ -37,7 +35,7 @@ func main() {
 	defaultLogger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(defaultLogger)
 
-	cfg, err := config.Load()
+	cfg, err := config.LoadCLI()
 	if err != nil {
 		defaultLogger.Error("configuration error", "error", err)
 		os.Exit(1)

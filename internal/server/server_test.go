@@ -381,6 +381,13 @@ func TestServerSwaggerEndpoints(t *testing.T) {
 		t.Fatalf("expected Swagger Bearer interceptor, got: %s", rec2.Body.String()[:100])
 	}
 
+	for _, asset := range []string{"swagger-ui.css", "swagger-ui-bundle.js", "swagger-ui-standalone-preset.js", "favicon-32x32.png"} {
+		w := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(w, httptest.NewRequest("GET", "/api/swagger/"+asset, nil))
+		if w.Code != 200 || w.Body.Len() == 0 {
+			t.Errorf("%s: status %d", asset, w.Code)
+		}
+	}
 	// 3. /api/swagger/doc.json
 	req3 := httptest.NewRequest(http.MethodGet, "/api/swagger/doc.json", nil)
 	rec3 := httptest.NewRecorder()
@@ -430,7 +437,7 @@ func TestServerSwaggerMaliciousHostHeader(t *testing.T) {
 		}
 	}
 
-	// Verify that legitimate subsequent request still sees static configured spec
+	// A cached document must let the UI resolve requests against its own origin.
 	normalReq := httptest.NewRequest(http.MethodGet, "/api/swagger/doc.json", nil)
 	normalRec := httptest.NewRecorder()
 	srv.Handler.ServeHTTP(normalRec, normalReq)
@@ -438,8 +445,15 @@ func TestServerSwaggerMaliciousHostHeader(t *testing.T) {
 	if normalRec.Code != http.StatusOK {
 		t.Fatalf("normal request status = %d, want 200", normalRec.Code)
 	}
-	if !strings.Contains(normalRec.Body.String(), "localhost:8080") {
-		t.Errorf("expected clean static host localhost:8080, got: %s", normalRec.Body.String())
+	var doc struct {
+		Host, BasePath string
+		Schemes        []string
+	}
+	if err := json.Unmarshal(normalRec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Host != "" || len(doc.Schemes) != 0 || doc.BasePath != "/api" {
+		t.Fatalf("Swagger must follow the UI origin: %+v", doc)
 	}
 }
 

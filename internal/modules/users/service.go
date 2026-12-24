@@ -1,6 +1,10 @@
 package users
 
-import "context"
+import (
+	"context"
+	"encoding/base64"
+	"time"
+)
 
 type Service struct {
 	repo                Repository
@@ -55,7 +59,7 @@ func (s *Service) GetByID(ctx context.Context, id string) (User, error) {
 }
 
 func (s *Service) List(ctx context.Context, filter ListUsersFilter) ([]User, PageMeta, error) {
-	if filter.PageSize < 1 || filter.PageSize > MaxPageSize || filter.Page < 1 {
+	if filter.PageSize < 1 || filter.PageSize > MaxPageSize || filter.Page < 1 || filter.Page-1 > (1<<31-1)/filter.PageSize {
 		return nil, PageMeta{}, ErrInvalidInput
 	}
 	rows, total, err := s.repo.List(ctx, filter)
@@ -73,6 +77,11 @@ func (s *Service) List(ctx context.Context, filter ListUsersFilter) ([]User, Pag
 		PageSize:   filter.PageSize,
 		TotalItems: total,
 		TotalPages: totalPages,
+	}
+	if filter.Cursor && len(rows) > filter.PageSize {
+		rows = rows[:filter.PageSize]
+		last := rows[len(rows)-1]
+		meta.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(last.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID))
 	}
 	return rows, meta, nil
 }

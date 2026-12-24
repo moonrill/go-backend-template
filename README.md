@@ -29,6 +29,8 @@ Starting your own project? [Preview a rename and choose a Compose setup](docs/ge
 - `GET /api/swagger/index.html` (interactive Swagger UI API documentation, auto-redirected from `/api/swagger`)
 - `GET /api/metrics` when metrics are enabled and operations access is allowed
 
+For long lists, use `GET /api/users?include_total=false` or `GET /api/users?cursor=start`. See [pagination and benchmarks](docs/benchmarking.md).
+
 ## Configuration
 
 See [Configuration](docs/configuration.md), [Database](docs/database.md), [Redis](docs/redis.md), [MinIO](docs/minio.md), and [Observability](docs/observability.md).

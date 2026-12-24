@@ -14,7 +14,7 @@
   <script src="./swagger-ui-standalone-preset.js"></script>
   <script>
     window.ui = SwaggerUIBundle({
-      url: "./doc.json",
+      url: new URL("./doc.json", window.location.href).href,
       dom_id: "#swagger-ui",
       validatorUrl: null,
       persistAuthorization: false,

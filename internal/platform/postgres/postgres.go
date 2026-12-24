@@ -8,6 +8,7 @@ import (
 
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/multitracer"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moonrill/go-backend-template/internal/config"
@@ -21,7 +22,7 @@ const (
 
 // NewPool initializes and verifies a PostgreSQL connection pool using pgxpool.
 // Returned errors never include the raw connection string or credentials.
-func NewPool(ctx context.Context, cfg config.DatabaseConfig) (*pgxpool.Pool, error) {
+func NewPool(ctx context.Context, cfg config.DatabaseConfig, tracers ...pgx.QueryTracer) (*pgxpool.Pool, error) {
 	if !cfg.Enabled {
 		return nil, errors.New("database is not enabled")
 	}
@@ -51,7 +52,7 @@ func NewPool(ctx context.Context, cfg config.DatabaseConfig) (*pgxpool.Pool, err
 		connectTimeout = 3 * time.Second
 	}
 	poolCfg.ConnConfig.ConnectTimeout = connectTimeout
-	poolCfg.ConnConfig.Tracer = otelpgx.NewTracer()
+	poolCfg.ConnConfig.Tracer = multitracer.New(append(tracers, otelpgx.NewTracer())...)
 
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()

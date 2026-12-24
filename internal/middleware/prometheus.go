@@ -5,17 +5,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
-)
-
-var (
-	requestCount    *prometheus.CounterVec
-	requestDuration *prometheus.HistogramVec
-	metricsOnce     sync.Once
 )
 
 var allowedHTTPMethods = map[string]struct{}{
@@ -53,31 +46,24 @@ func NewPrometheusMiddleware(reg prometheus.Registerer) (*PrometheusMiddleware, 
 		reg = prometheus.DefaultRegisterer
 	}
 
-	var errCount, errDuration error
+	requestCount := prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "http_requests_total",
+			Help: "Total number of HTTP requests processed.",
+		},
+		[]string{"method", "route", "status"},
+	)
 
-	metricsOnce.Do(func() {
-		requestCount = prometheus.NewCounterVec(
-			prometheus.CounterOpts{
-				Name: "http_requests_total",
-				Help: "Total number of HTTP requests processed.",
-			},
-			[]string{"method", "route", "status"},
-		)
+	requestDuration := prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name:    "http_request_duration_seconds",
+			Help:    "HTTP request latency in seconds",
+			Buckets: prometheus.DefBuckets,
+		},
+		[]string{"method", "route", "status"},
+	)
 
-		requestDuration = prometheus.NewHistogramVec(
-			prometheus.HistogramOpts{
-				Name:    "http_request_duration_seconds",
-				Help:    "HTTP request latency in seconds",
-				Buckets: prometheus.DefBuckets,
-			},
-			[]string{"method", "route", "status"},
-		)
-
-		errCount = reg.Register(requestCount)
-		errDuration = reg.Register(requestDuration)
-	})
-
-	if errCount != nil {
+	if errCount := reg.Register(requestCount); errCount != nil {
 		var are prometheus.AlreadyRegisteredError
 		if !errors.As(errCount, &are) {
 			return nil, errCount
@@ -85,7 +71,7 @@ func NewPrometheusMiddleware(reg prometheus.Registerer) (*PrometheusMiddleware, 
 		requestCount = are.ExistingCollector.(*prometheus.CounterVec)
 	}
 
-	if errDuration != nil {
+	if errDuration := reg.Register(requestDuration); errDuration != nil {
 		var are prometheus.AlreadyRegisteredError
 		if !errors.As(errDuration, &are) {
 			return nil, errDuration

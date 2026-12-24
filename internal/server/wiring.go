@@ -92,5 +92,5 @@ func New(cfg config.Config, logger *slog.Logger, deps ...Dependencies) (*http.Se
 			users.NewHandler(users.NewService(repo), logger).RegisterRoutes(api)
 		}
 	}
-	return newHTTPServer(cfg, logger, readinessChecks, register, limit)
+	return newHTTPServer(cfg, logger, readinessChecks, register, limit, dep.DB)
 }

@@ -14,7 +14,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 | [2. Keamanan](#fase-2) | Akses data pengguna dibatasi dan sesi bisa dicabut | Kontrak service, error, dan transaksi fase 1 |
 | [3. Pengalaman pengembang](#fase-3) | Proyek dan modul baru dapat dibuat secara konsisten | Pola modul fase 1 dan aturan akses fase 2 |
 | [4. Otomasi kualitas](#fase-4) | Setiap PR mendapat pemeriksaan yang dapat diulang | CI dasar bisa dimulai sejak fase 1 |
-| [5. Performa](#fase-5) | Biaya query dan batas kapasitas diketahui | Dataset fase 3 dan lingkungan uji fase 4 |
+| [5. Performa](#fase-5) | Biaya query dan batas kapasitas diketahui | Dataset fase 3 dan PostgreSQL terisolasi |
 | [6. Fitur opsional](#fase-6) | Tambahan dipilih per kebutuhan produk | Per fitur, tanpa kewajiban menyelesaikan seluruh fase |
 
 **Sebelum API dipublikasikan**, selesaikan kontrol akses fase 2 untuk semua operasi yang menyentuh data terlindungi. Selama tahap pengembangan, batasi CRUD contoh pada lingkungan yang terisolasi. Pengukuran awal dan CI dasar dapat berjalan bersamaan dengan refactor.
@@ -168,24 +168,29 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 
 Benchmark lokal sebelumnya pada `c0ef8b2` menggunakan adapter HTTP khusus, 100.000 user, pool 16 koneksi, PostgreSQL 17.4, dan 32 klien. Median Moonrill mencapai 38.578 respons valid/detik dengan p95 sekitar 1,95 ms. Pengukuran singkat itu melewati middleware aplikasi dan autentikasi. Gunakan sebagai konteks historis saja. Tetapkan acuan baru untuk endpoint aplikasi lengkap.
 
-- [ ] Pisahkan skenario health, baca satu user, list 20/100 item, pencarian, create, update, soft delete, request terautentikasi, serta campuran baca/tulis. Uji cache hit dan miss hanya jika cache dipakai.
-- [ ] Gunakan seed dan distribusi data yang sama antarversi. Siapkan ulang dataset setelah skenario tulis dan verifikasi status, isi respons, serta perubahan data.
-- [ ] Mulai dengan 1 dan 32 klien, lalu naikkan beban bertahap sampai titik jenuh di lingkungan khusus. Rekam warm-up, durasi, jumlah putaran, konfigurasi pool, mesin, versi Go, commit, dan status telemetry.
-- [ ] Laporkan RPS valid, error rate, p50/p95/p99, variasi antarputaran, CPU, memori, alokasi, GC, goroutine, waktu query, dan waktu tunggu pool. Pisahkan hasil lokal dari hasil runner khusus.
-- [ ] Tentukan anggaran regresi setelah variasi normal terukur. Jangan menjadikan satu hasil tertinggi atau target health check sebagai syarat kelulusan seluruh endpoint.
+- [x] Pisahkan skenario health, baca satu user, list 20/100 item, pencarian, create, update, soft delete, request terautentikasi, serta campuran baca/tulis. Uji cache hit dan miss hanya jika cache dipakai.
+- [x] Gunakan seed dan distribusi data yang sama antarversi. Siapkan ulang dataset setelah skenario tulis dan verifikasi status, isi respons, serta perubahan data.
+- [x] Mulai dengan 1 dan 32 klien, lalu naikkan beban bertahap di lingkungan lokal. Rekam warm-up, durasi, jumlah putaran, konfigurasi pool, mesin, versi Go, commit, dan status telemetry.
+- [x] Laporkan RPS valid, error rate, p50/p95/p99, variasi antarputaran, CPU, memori, alokasi, GC, goroutine, waktu query, dan waktu tunggu pool. Pisahkan hasil lokal dari hasil runner khusus.
+- [x] Tentukan anggaran regresi setelah variasi normal terukur. Jangan menjadikan satu hasil tertinggi atau target health check sebagai syarat kelulusan seluruh endpoint.
+
+- [ ] Ulangi pengukuran sampai titik jenuh di mesin khusus tanpa beban lain.
 
 ### 5.2 Optimalkan daftar pengguna berdasarkan bukti
 
-- [ ] Ukur `CountUsers` dan `ListUsers` secara terpisah untuk halaman awal dan dalam, filter selektif, hasil kosong, serta pencarian substring. Simpan rencana `EXPLAIN (ANALYZE, BUFFERS)` pada data uji.
-- [ ] Evaluasi `include_total=false` agar klien dapat melewati COUNT. Tetapkan representasi metadata ketika total tidak dihitung dan pertahankan kontrak default.
-- [ ] Tambahkan cursor pagination jika hasil ukur mendukungnya. Gunakan urutan stabil dengan ID sebagai pembeda, validasi kombinasi cursor/filter, dan uji nilai sort kembar serta perubahan data antarhalaman.
-- [ ] Bandingkan pencarian saat ini dengan indeks trigram bila relevan. Catat perubahan latency, ukuran indeks, dan biaya insert/update sebelum memilih migration.
+- [x] Ukur `CountUsers` dan `ListUsers` secara terpisah untuk halaman awal dan dalam, filter selektif, hasil kosong, serta pencarian substring. Simpan rencana `EXPLAIN (ANALYZE, BUFFERS)` pada data uji.
+- [x] Evaluasi `include_total=false` agar klien dapat melewati COUNT. Tetapkan representasi metadata ketika total tidak dihitung dan pertahankan kontrak default.
+- [x] Tambahkan cursor pagination jika hasil ukur mendukungnya. Gunakan urutan stabil dengan ID sebagai pembeda, validasi kombinasi cursor/filter, dan uji nilai sort kembar serta perubahan data antarhalaman.
+- [x] Bandingkan pencarian saat ini dengan indeks trigram bila relevan. Catat perubahan latency, ukuran indeks, dan biaya insert/update sebelum memilih migration.
 
 ### 5.3 Diagnosis dan uji ketahanan
 
-- [ ] Lengkapi dashboard dengan waktu tunggu pool, query lambat, dan error per route. Pertahankan label metrik terbatas dan korelasi log dengan trace ID.
-- [ ] Sediakan profiling opsional pada listener internal yang dibatasi. Uji beban panjang, pembatalan request, pool penuh, layanan lambat, dan pemulihan setelah beban turun.
-- [ ] Simpan skrip, ringkasan hasil, dan cara reproduksi. Jalankan smoke test ringan pada PR bila stabil, lalu pisahkan stress test dari CI rutin.
+- [x] Lengkapi dashboard dengan waktu tunggu pool, query lambat, dan error per route. Pertahankan label metrik terbatas dan korelasi log dengan trace ID.
+- [x] Sediakan profiling opsional pada listener internal yang dibatasi. Uji beban panjang, pembatalan request, pool penuh, layanan lambat, dan pemulihan setelah beban turun.
+- [x] Simpan skrip, ringkasan hasil, dan cara reproduksi. Jalankan smoke test lokal terpisah dari stress test.
+- [ ] Otomatiskan smoke test pada PR jika stabil ketika CI fase 4 diaktifkan.
+
+**Verifikasi lokal** — [Hasil dan reproduksi](docs/benchmarking.md) mencakup 100.000 pengguna, perbandingan COUNT, OFFSET dan cursor, serta uji 60 detik. Pengujian memakai Docker lokal karena fase 4 ditunda. Indeks trigram tidak ditambahkan karena biaya tulis meningkat dan rencana pencarian bervariasi.
 
 **Kriteria selesai:** tersedia baseline untuk jalur baca, tulis, dan autentikasi. Setiap perubahan query menyertakan perbandingan hasil, biaya, dan uji kompatibilitas. Bila tidak ada manfaat terukur, dokumentasikan keputusan mempertahankan implementasi awal.
 

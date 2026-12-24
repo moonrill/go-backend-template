@@ -3,6 +3,7 @@ package config
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"fmt"
 	"net"
 	"net/url"
@@ -12,26 +13,39 @@ import (
 	"time"
 )
 
+// LoadCLI applies command-line options to the API configuration.
+func LoadCLI() (Config, error) {
+	profile := flag.Bool("pprof", false, "serve local development profiles")
+	flag.Parse()
+	cfg, err := Load()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.ProfilingEnabled = *profile
+	return cfg, nil
+}
+
 type Config struct {
-	Security        SecurityConfig
-	Name            string
-	Environment     string
-	GinMode         string
-	Port            string
-	ReadTimeout     time.Duration
-	WriteTimeout    time.Duration
-	IdleTimeout     time.Duration
-	ShutdownTimeout time.Duration
-	LogLevel        string
-	MetricsEnabled  bool
-	TracingEnabled  bool
-	Tracing         TracingConfig
-	Database        DatabaseConfig
-	Redis           RedisConfig
-	RedisEnabled    bool
-	MinIO           MinIOConfig
-	MinIOEnabled    bool
-	TrustedProxies  []string
+	Security         SecurityConfig
+	Name             string
+	Environment      string
+	GinMode          string
+	Port             string
+	ReadTimeout      time.Duration
+	WriteTimeout     time.Duration
+	IdleTimeout      time.Duration
+	ShutdownTimeout  time.Duration
+	LogLevel         string
+	ProfilingEnabled bool
+	MetricsEnabled   bool
+	TracingEnabled   bool
+	Tracing          TracingConfig
+	Database         DatabaseConfig
+	Redis            RedisConfig
+	RedisEnabled     bool
+	MinIO            MinIOConfig
+	MinIOEnabled     bool
+	TrustedProxies   []string
 }
 
 type DatabaseConfig struct {

@@ -5,13 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/moonrill/go-backend-template/internal/modules/auth"
 	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/moonrill/go-backend-template/internal/config"
+	"github.com/moonrill/go-backend-template/internal/modules/auth"
 	"github.com/moonrill/go-backend-template/internal/otel"
+	"github.com/moonrill/go-backend-template/internal/platform/observability"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
 	"github.com/moonrill/go-backend-template/internal/platform/redis"
 	"github.com/moonrill/go-backend-template/internal/platform/storage/minio"
@@ -20,6 +22,17 @@ import (
 
 // Run closes resources in reverse order, including on partial startup failure.
 func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	if cfg.ProfilingEnabled {
+		if cfg.Restricted() {
+			return errors.New("profiling is limited to development and test")
+		}
+		profiler, err := observability.StartProfiler(logger)
+		if err != nil {
+			return fmt.Errorf("profiling listener unavailable: %w", err)
+		}
+		defer profiler.Close()
+	}
+
 	otelShutdown, err := otel.Init(ctx, time.Local)
 	if err != nil {
 		return fmt.Errorf("tracing initialization failed: %w", err)
@@ -34,7 +47,11 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 
 	var deps server.Dependencies
 	if cfg.Database.Enabled {
-		dbPool, err := postgres.NewPool(ctx, cfg.Database)
+		var tracers []pgx.QueryTracer
+		if cfg.MetricsEnabled {
+			tracers = append(tracers, observability.QueryTracer{})
+		}
+		dbPool, err := postgres.NewPool(ctx, cfg.Database, tracers...)
 		if err != nil {
 			return fmt.Errorf("database initialization failed: %w", err)
 		}

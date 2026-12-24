@@ -7,8 +7,8 @@ info:
     Auth requires PostgreSQL and AUTH_ENABLED. Users CRUD is admin-only when enabled. Without auth it is available only in development and test.
     Cookie mode requires an allowed Origin and X-CSRF header equal to 1 on writes. Refresh uses the __Host-refresh cookie instead of JSON.
 servers:
-  - url: http://localhost:8080
-    description: Local development server
+  - url: /
+    description: Same origin as the API documentation
 
 paths:
   /api/health/live:
@@ -790,7 +790,7 @@ paths:
   /api/users:
     get:
       summary: "[Admin] List users"
-      description: Excludes soft-deleted users. Ties sort by ascending ID. No matches returns an empty array with zero total_items and total_pages.
+      description: Excludes soft-deleted users. Ties sort by ascending ID. Numbered pages include totals by default, including zero for empty results. Cursor mode omits page and totals and only returns next_cursor when more rows exist.
       operationId: listUsers
       tags: [Users]
       security:
@@ -803,6 +803,16 @@ paths:
             type: integer
             minimum: 1
             default: 1
+        - name: include_total
+          in: query
+          description: Set false to omit total_items and total_pages and skip COUNT. Defaults to true for numbered pages.
+          schema:
+            type: boolean
+        - name: cursor
+          in: query
+          description: Use start or next_cursor with default ordering. Omit page, filters and include_total=true.
+          schema:
+            type: string
         - name: page_size
           in: query
           schema:
@@ -1371,12 +1381,14 @@ components:
 
     PageMeta:
       type: object
-      required: [page, page_size, total_items, total_pages]
+      required: [page_size]
       properties:
         page:
           type: integer
         page_size:
           type: integer
+        next_cursor:
+          type: string
         total_items:
           type: integer
           format: int64

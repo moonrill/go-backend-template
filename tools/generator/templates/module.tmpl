@@ -1,0 +1,119 @@
+{{define "entity.tmpl"}}package {{.Name}}
+
+type Item struct{ ID, Name string }
+{{end}}
+
+{{define "dto.tmpl"}}package {{.Name}}
+
+type Response struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+{{end}}
+
+{{define "errors.tmpl"}}package {{.Name}}
+
+import "errors"
+
+var ErrOwnerRequired = errors.New("authenticated owner required")
+{{end}}
+
+{{define "repository.tmpl"}}package {{.Name}}
+
+import "context"
+
+type Repository interface {
+	ListByOwner(context.Context, string) ([]Item, error)
+}
+{{end}}
+
+{{define "service.tmpl"}}package {{.Name}}
+
+import (
+	"context"
+
+	"{{.Module}}/internal/modules/users"
+)
+
+type Service struct{ repo Repository }
+
+func NewService(repo Repository) *Service { return &Service{repo: repo} }
+
+func (s *Service) List(ctx context.Context, owner string) ([]Item, error) {
+	if !users.IsValidUUID(owner) {
+		return nil, ErrOwnerRequired
+	}
+	return s.repo.ListByOwner(ctx, owner)
+}
+{{end}}
+
+{{define "handler.tmpl"}}package {{.Name}}
+
+import (
+	"errors"
+	"net/http"
+
+	"{{.Module}}/internal/shared/httpx"
+	"github.com/gin-gonic/gin"
+)
+
+type Handler struct {
+	service *Service
+	owner   func(*gin.Context) string
+}
+
+func NewHandler(s *Service, owner func(*gin.Context) string) *Handler { return &Handler{s, owner} }
+
+func (h *Handler) RegisterRoutes(group *gin.RouterGroup) { group.GET("/{{.Name}}", h.List) }
+
+func (h *Handler) List(c *gin.Context) {
+	items, err := h.service.List(c.Request.Context(), h.owner(c))
+	if errors.Is(err, ErrOwnerRequired) {
+		httpx.JSONError(c, http.StatusUnauthorized, "UNAUTHORIZED", "Sign in required")
+		return
+	}
+	if err != nil {
+		httpx.JSONError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "An unexpected error occurred")
+		return
+	}
+	out := make([]Response, 0, len(items))
+	for _, v := range items {
+		out = append(out, Response{ID: v.ID, Name: v.Name})
+	}
+	httpx.JSONSuccess(c, http.StatusOK, out)
+}
+{{end}}
+
+{{define "postgres.tmpl"}}package {{.Name}}
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	{{if .Query}}"{{.Module}}/internal/platform/postgres/sqlc"{{else}}"github.com/jackc/pgx/v5"{{end}}
+)
+
+type Postgres struct{ db *pgxpool.Pool }
+
+func NewRepository(db *pgxpool.Pool) *Postgres { return &Postgres{db} }
+
+func (p *Postgres) ListByOwner(ctx context.Context, owner string) ([]Item, error) {
+	{{- if .Query}}
+	rows, err := sqlc.New(p.db).List{{.Prefix}}ByOwner(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]Item, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, Item{ID: row.ID, Name: row.Name})
+	}
+	return result, nil
+	{{- else}}
+	rows, err := p.db.Query(ctx, `{{template "list" .}}`, owner)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Item])
+	{{- end}}
+}
+{{end}}

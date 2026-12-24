@@ -27,6 +27,10 @@ On Linux use `export TEST_DATABASE_URL='...'`. The seed CLI reads the shell vari
 
 `make test-integration` runs the complete suite with caching disabled and requires the variable. Integration tests create their own schemas. Generate [projects](creating-module.md) with `--migration` to include its ownership tests.
 
+## Performance tests
+
+See [benchmarking](benchmarking.md) for the HTTP load scenarios, SQL plans and local results. These tests are opt-in. The regular suite includes pool exhaustion, cancellation and cursor compatibility tests when `TEST_DATABASE_URL` is set.
+
 ## PostgreSQL read benchmark
 
 Set `TEST_DATABASE_URL` to a disposable PostgreSQL database with schema creation privileges. The benchmark loads 100 deterministic fixture users into an isolated schema and reads the first one through the Gin handler and PostgreSQL. Only the benchmark raises the request limit to prevent throttling. Use `make benchmark` or the command below. Without the variable, database tests and the benchmark skip.

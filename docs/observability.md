@@ -175,3 +175,14 @@ Or directly from the host:
 ```bash
 k6 run config/k6/loadtest.js
 ```
+
+## PostgreSQL and local profiling
+
+With metrics enabled, the Grafana dashboard shows aggregate successful pool wait seconds per second, queries taking over 250 ms and HTTP errors grouped by route template and status. Pool wait is cumulative across clients and may exceed one second per second. The query histogram includes row consumption. It has no SQL, argument or user labels. Use request logs and trace IDs to investigate a spike.
+
+For development or test, run `go run ./cmd/api -pprof`. This opens a separate IPv4 loopback listener. Use the literal host `127.0.0.1:6060`. Heap, goroutine and CPU profiles can contain sensitive runtime details. Avoid forwarding the port or sharing raw profiles. Stop the process to close it.
+
+~~~sh
+go tool pprof http://127.0.0.1:6060/debug/pprof/heap
+go tool pprof 'http://127.0.0.1:6060/debug/pprof/profile?seconds=10'
+~~~

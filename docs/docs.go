@@ -1837,6 +1837,18 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Include exact totals (default true for numbered pages, false for cursors)",
+                        "name": "include_total",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Use start or next_cursor, without page, filters or custom ordering",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
                         "enum": [
                             "admin",
                             "user"
@@ -2777,12 +2789,12 @@ const docTemplate = `{
         "httpx.PageMeta": {
             "type": "object",
             "required": [
-                "page",
-                "page_size",
-                "total_items",
-                "total_pages"
+                "page_size"
             ],
             "properties": {
+                "next_cursor": {
+                    "type": "string"
+                },
                 "page": {
                     "type": "integer"
                 },
@@ -2988,9 +3000,9 @@ const docTemplate = `{
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
 	Version:          "1.0",
-	Host:             "localhost:8080",
+	Host:             "",
 	BasePath:         "/api",
-	Schemes:          []string{"http", "https"},
+	Schemes:          []string{},
 	Title:            "Go Backend Template API",
 	Description:      "Lightweight, modular Go REST API starter built with Gin, PostgreSQL, Redis, MinIO, and OpenTelemetry.\nUsers management requires admin access when auth is enabled. Public registration always creates a user. Without auth, user management is available only in development and test and rejects initial passwords.\nBearer mode uses Authorization. Cookie mode uses Secure HttpOnly SameSite=Strict cookies on same-site HTTPS. Send X-CSRF: 1 and an allowed Origin on every write. Passwords must be 12-72 bytes.",
 	InfoInstanceName: "swagger",

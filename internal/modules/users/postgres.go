@@ -58,29 +58,40 @@ func (r *PostgresRepository) GetByID(ctx context.Context, id string) (User, erro
 }
 
 func (r *PostgresRepository) List(ctx context.Context, filter ListUsersFilter) ([]User, int64, error) {
-	total, err := r.queries.CountUsers(ctx, sqlc.CountUsersParams{
-		Role:     filter.Role,
-		IsActive: filter.IsActive,
-		Search:   filter.Search,
-	})
-	if err != nil {
-		return nil, 0, fmt.Errorf("list users: %w", err)
+	var total int64
+	var err error
+	if !filter.SkipTotal {
+		total, err = r.queries.CountUsers(ctx, sqlc.CountUsersParams{
+			Role:     filter.Role,
+			IsActive: filter.IsActive,
+			Search:   filter.Search,
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("list users: %w", err)
+		}
+		if total == 0 {
+			return []User{}, 0, nil
+		}
 	}
-	if total == 0 {
-		return []User{}, 0, nil
-	}
-
 	offset := int32((filter.Page - 1) * filter.PageSize)
 	limit := int32(filter.PageSize)
-	items, err := r.queries.ListUsers(ctx, sqlc.ListUsersParams{
-		Role:      filter.Role,
-		IsActive:  filter.IsActive,
-		Search:    filter.Search,
-		SortBy:    filter.SortBy,
-		SortOrder: filter.SortOrder,
-		Offset:    offset,
-		Limit:     limit,
-	})
+	if filter.Cursor {
+		limit++
+	}
+	var items []sqlc.User
+	if filter.AfterID != "" {
+		items, err = r.queries.ListUsersAfter(ctx, sqlc.ListUsersAfterParams{AfterTime: filter.AfterTime, AfterID: filter.AfterID, Limit: limit})
+	} else {
+		items, err = r.queries.ListUsers(ctx, sqlc.ListUsersParams{
+			Role:      filter.Role,
+			IsActive:  filter.IsActive,
+			Search:    filter.Search,
+			SortBy:    filter.SortBy,
+			SortOrder: filter.SortOrder,
+			Offset:    offset,
+			Limit:     limit,
+		})
+	}
 	if err != nil {
 		return nil, 0, fmt.Errorf("list users: %w", err)
 	}

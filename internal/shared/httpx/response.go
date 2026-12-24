@@ -4,10 +4,11 @@ import "github.com/gin-gonic/gin"
 
 // PageMeta describes pagination metadata for list responses.
 type PageMeta struct {
-	Page       int   `json:"page" validate:"required"`
-	PageSize   int   `json:"page_size" validate:"required"`
-	TotalItems int64 `json:"total_items" validate:"required"`
-	TotalPages int   `json:"total_pages" validate:"required"`
+	Page       int    `json:"page,omitempty"`
+	PageSize   int    `json:"page_size" validate:"required"`
+	TotalItems *int64 `json:"total_items,omitempty"`
+	TotalPages *int   `json:"total_pages,omitempty"`
+	NextCursor string `json:"next_cursor,omitempty"`
 }
 
 // FieldError describes a validation error on a specific request field or query parameter.

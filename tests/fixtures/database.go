@@ -1,8 +1,9 @@
-// Package fixtures provides isolated PostgreSQL schemas for generated tests.
+// Package fixtures provides isolated PostgreSQL schemas and deterministic data.
 package fixtures
 
 import (
 	"context"
+	_ "embed"
 	"os"
 	"strings"
 	"testing"
@@ -45,3 +46,11 @@ func Database(t testing.TB) *pgxpool.Pool {
 	}
 	return db
 }
+
+// InsertUsers adds deterministic users to a test schema, preserving existing rows.
+// Pass the desired fixture count as the single SQL parameter.
+//
+//go:embed users.sql
+var InsertUsers string
+
+const FirstUserID = "00000000-0000-4000-8000-000000000001"

@@ -29,6 +29,7 @@ type PageMeta struct {
 	Page, PageSize int
 	TotalItems     int64
 	TotalPages     int
+	NextCursor     string
 }
 
 const (
@@ -39,6 +40,10 @@ const (
 
 // ListUsersFilter holds validated pagination, filtering, and sorting parameters.
 type ListUsersFilter struct {
+	SkipTotal bool
+	Cursor    bool
+	AfterTime time.Time
+	AfterID   string
 	Page      int
 	PageSize  int
 	Role      *string
@@ -189,6 +194,9 @@ func ParseListUsersFilter(pageStr, pageSizeStr, roleStr, isActiveStr, searchStr,
 		}
 	}
 
+	if (filter.Page - 1) > (1<<31-1)/filter.PageSize {
+		fields = append(fields, FieldError{Field: "page", Message: "offset exceeds supported range"})
+	}
 	if len(fields) > 0 {
 		return ListUsersFilter{}, &ValidationError{Fields: fields}
 	}

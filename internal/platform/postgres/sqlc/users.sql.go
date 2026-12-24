@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"time"
 )
 
 const countUsers = `-- name: CountUsers :one
@@ -176,6 +177,52 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 		arg.Offset,
 		arg.Limit,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.FullName,
+			&i.Role,
+			&i.IsActive,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.EmailVerifiedAt,
+			&i.AuthVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsersAfter = `-- name: ListUsersAfter :many
+SELECT id, email, full_name, role, is_active, created_at, updated_at, deleted_at, email_verified_at, auth_version FROM users
+WHERE deleted_at IS NULL
+  AND created_at <= $1
+  AND (created_at < $1 OR id > $2)
+ORDER BY created_at DESC, id ASC
+LIMIT $3
+`
+
+type ListUsersAfterParams struct {
+	AfterTime time.Time `json:"after_time"`
+	AfterID   string    `json:"after_id"`
+	Limit     int32     `json:"limit"`
+}
+
+func (q *Queries) ListUsersAfter(ctx context.Context, arg ListUsersAfterParams) ([]User, error) {
+	rows, err := q.db.Query(ctx, listUsersAfter, arg.AfterTime, arg.AfterID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}

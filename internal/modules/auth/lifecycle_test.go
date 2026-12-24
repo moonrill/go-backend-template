@@ -18,6 +18,7 @@ import (
 	"github.com/moonrill/go-backend-template/internal/modules/auth"
 	"github.com/moonrill/go-backend-template/internal/platform/redis"
 	"github.com/moonrill/go-backend-template/internal/server"
+	"github.com/moonrill/go-backend-template/tests/fixtures"
 	"github.com/pquerna/otp/totp"
 	"golang.org/x/oauth2"
 )
@@ -49,7 +50,7 @@ func (f fakeProvider) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestSessionOptions(t *testing.T) {
 	for _, store := range []string{"postgres", "redis"} {
 		t.Run(store, func(t *testing.T) {
-			db := database(t)
+			db := fixtures.Database(t)
 			cfg := config.Config{Environment: "test", Database: config.DatabaseConfig{Enabled: true}, Security: config.SecurityConfig{Enabled: true, Key: strings.Repeat("a", 40), LoginLimit: 100}}
 			opt := config.AuthOptions{Store: store, Access: time.Minute, Refresh: time.Hour, Max: 2, Sliding: true, TOTP: true, FactorKey: []byte(strings.Repeat("b", 32))}
 			opt.Google = config.Provider{ID: "google", Secret: "secret", Redirect: "https://client.example/callback"}

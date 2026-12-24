@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moonrill/go-backend-template/internal/config"
+	"github.com/moonrill/go-backend-template/internal/platform/observability"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres/sqlc"
 )
@@ -67,7 +69,7 @@ func TestPostgresIntegration(t *testing.T) {
 		MaxConnLifetime:   5 * time.Minute,
 		MaxConnIdleTime:   1 * time.Minute,
 		HealthCheckPeriod: 30 * time.Second,
-	})
+	}, observability.QueryTracer{})
 	if err != nil {
 		t.Fatalf("NewPool() error = %v", err)
 	}
@@ -86,6 +88,7 @@ func TestPostgresIntegration(t *testing.T) {
 		t.Fatalf("HealthCheck() error = %v", err)
 	}
 
+	testPoolRecovery(t, pool)
 	queries := sqlc.New(pool)
 
 	created, err := queries.CreateUser(ctx, sqlc.CreateUserParams{
@@ -288,5 +291,50 @@ func testAtomicQueries(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func testPoolRecovery(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for range pool.Config().MaxConns {
+		conn, err := pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Release()
+	}
+	short, stop := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer stop()
+	if err := pool.Ping(short); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("pool wait: %v", err)
+	}
+}
+
+func TestSlowQueryRecovery(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	pool, err := postgres.NewPool(ctx, config.DatabaseConfig{Enabled: true, URL: dsn, MaxConns: 1}, observability.QueryTracer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	slow, stop := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer stop()
+	if _, err := pool.Exec(slow, "SELECT pg_sleep(2)"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("slow query: %v", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	observability.MetricsHandler(pool).ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "postgres_pool_wait_seconds_total") || !strings.Contains(w.Body.String(), "postgres_query_duration_seconds_count") || strings.Contains(w.Body.String(), "pg_sleep") {
+		t.Fatal("missing or unbounded database metrics")
 	}
 }

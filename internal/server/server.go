@@ -5,23 +5,30 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	_ "github.com/moonrill/go-backend-template/docs"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/moonrill/go-backend-template/docs"
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/middleware"
 	"github.com/moonrill/go-backend-template/internal/platform/observability"
 	"github.com/moonrill/go-backend-template/internal/shared/httpx"
 	swaggerFiles "github.com/swaggo/files"
-	ginSwagger "github.com/swaggo/gin-swagger"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 )
 
 //go:embed swagger.html
 var swaggerIndex []byte
 
-func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []observability.ReadinessCheck, register func(*gin.RouterGroup), limit gin.HandlerFunc) (*http.Server, error) {
+// ReadDoc mutates its receiver. Render a private copy only once.
+var swaggerJSON = sync.OnceValue(func() []byte {
+	spec := *docs.SwaggerInfo
+	return []byte(spec.ReadDoc())
+})
+
+func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []observability.ReadinessCheck, register func(*gin.RouterGroup), limit gin.HandlerFunc, db *pgxpool.Pool) (*http.Server, error) {
 	switch cfg.GinMode {
 	case "release":
 		gin.SetMode(gin.ReleaseMode)
@@ -94,24 +101,25 @@ func newHTTPServer(cfg config.Config, logger *slog.Logger, readinessChecks []obs
 	expose := !cfg.Restricted() || cfg.Security.OpsToken != ""
 
 	if cfg.MetricsEnabled && expose {
-		metricsHandler, err := observability.NewMetricsHandler()
-		if err != nil {
-			return nil, err
-		}
-		ops.GET("/metrics", gin.WrapH(metricsHandler))
+		ops.GET("/metrics", gin.WrapH(observability.MetricsHandler(db)))
 	}
 
 	if expose && !cfg.Security.DisableSwagger {
 		ops.GET("/swagger", func(c *gin.Context) {
 			c.Redirect(http.StatusMovedPermanently, "/api/swagger/index.html")
 		})
-		assets := ginSwagger.WrapHandler(swaggerFiles.Handler)
+		assets := http.StripPrefix("/api/swagger/", http.FileServer(swaggerFiles.HTTP))
 		ops.GET("/swagger/*any", func(c *gin.Context) {
-			if c.Param("any") == "/index.html" {
+			switch c.Param("any") {
+			case "/doc.json":
+				c.Data(http.StatusOK, "application/json; charset=utf-8", swaggerJSON())
+			case "/index.html":
 				c.Data(http.StatusOK, "text/html; charset=utf-8", swaggerIndex)
-				return
+			case "/swagger-ui.css", "/swagger-ui-bundle.js", "/swagger-ui-standalone-preset.js", "/favicon-32x32.png", "/favicon-16x16.png", "/swagger-ui.css.map", "/swagger-ui-bundle.js.map", "/swagger-ui-standalone-preset.js.map":
+				assets.ServeHTTP(c.Writer, c.Request)
+			default:
+				c.Status(http.StatusNotFound)
 			}
-			assets(c)
 		})
 	}
 

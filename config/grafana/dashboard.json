@@ -1049,6 +1049,72 @@
       ],
       "title": "Logs",
       "type": "logs"
+    },
+    {
+      "id": 11,
+      "title": "PostgreSQL pool wait (seconds / second)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "h": 8,
+        "w": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(postgres_pool_wait_seconds_total[5m]))",
+          "legendFormat": "pool wait",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Queries over 250 ms / second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 23,
+        "h": 8,
+        "w": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(postgres_query_duration_seconds_count[5m])) - sum(rate(postgres_query_duration_seconds_bucket{le=\"0.25\"}[5m]))",
+          "legendFormat": "slow queries",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "HTTP errors / second by route",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 23,
+        "h": 8,
+        "w": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (route, status) (rate(http_requests_total{status=~\"[45]..\"}[5m]))",
+          "legendFormat": "{{route}} {{status}}",
+          "refId": "A"
+        }
+      ]
     }
   ],
   "preload": false,

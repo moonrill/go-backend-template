@@ -1,9 +1,12 @@
 package users
 
 import (
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/moonrill/go-backend-template/internal/shared/httpx"
@@ -42,6 +45,8 @@ func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 // @Produce json
 // @Param page query int false "Page number" default(1) minimum(1)
 // @Param page_size query int false "Page size" default(20) minimum(1) maximum(100)
+// @Param include_total query bool false "Include exact totals (default true for numbered pages, false for cursors)"
+// @Param cursor query string false "Use start or next_cursor, without page, filters or custom ordering"
 // @Param role query string false "Filter by user role" Enums(admin, user)
 // @Param is_active query bool false "Filter by active status"
 // @Param search query string false "Search query matching full name or email (max 100 characters)" maxlength(100)
@@ -66,6 +71,10 @@ func (h *Handler) List(c *gin.Context) {
 		return
 	}
 
+	if err := pagination(c, &filter); err != nil {
+		h.writeError(c, err)
+		return
+	}
 	items, meta, err := h.service.List(c.Request.Context(), filter)
 	if err != nil {
 		h.writeError(c, err)
@@ -75,7 +84,15 @@ func (h *Handler) List(c *gin.Context) {
 	for i, item := range items {
 		data[i] = NewUserResponse(item)
 	}
-	httpx.JSONPaginated(c, http.StatusOK, data, httpx.PageMeta(meta))
+	out := httpx.PageMeta{PageSize: meta.PageSize, NextCursor: meta.NextCursor}
+	if !filter.Cursor {
+		out.Page = meta.Page
+	}
+	if !filter.SkipTotal {
+		out.TotalItems = &meta.TotalItems
+		out.TotalPages = &meta.TotalPages
+	}
+	httpx.JSONPaginated(c, http.StatusOK, data, out)
 }
 
 // GetByID godoc
@@ -230,4 +247,39 @@ func WriteValidationError(c *gin.Context, err error) bool {
 	}
 	httpx.JSONError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Request validation failed", details...)
 	return true
+}
+
+func pagination(c *gin.Context, f *ListUsersFilter) error {
+	invalid := func(field, msg string) error {
+		return &ValidationError{Fields: []FieldError{{Field: field, Message: msg}}}
+	}
+	raw, cursor := c.GetQuery("cursor")
+	total, explicit := c.GetQuery("include_total")
+	if explicit && total != "true" && total != "false" {
+		return invalid("include_total", "expected true or false")
+	}
+	f.SkipTotal = total == "false" || cursor
+	if !cursor {
+		return nil
+	}
+	if _, page := c.GetQuery("page"); page || total == "true" || f.Role != nil || f.IsActive != nil || f.Search != nil || f.SortBy != "created_at" || f.SortOrder != "desc" {
+		return invalid("cursor", "requires default ordering, no filters, no page and no totals")
+	}
+	f.Cursor = true
+	if raw == "start" {
+		return nil
+	}
+	if len(raw) <= 100 {
+		data, err := base64.RawURLEncoding.Strict().DecodeString(raw)
+		stamp, id, ok := strings.Cut(string(data), "|")
+		if err == nil && ok && IsValidUUID(id) {
+			at, e := time.Parse(time.RFC3339Nano, stamp)
+			if e == nil && at.Year() > 0 && at.Nanosecond()%1000 == 0 {
+				f.AfterTime = at
+				f.AfterID = id
+				return nil
+			}
+		}
+	}
+	return invalid("cursor", "expected start or a valid next_cursor")
 }
