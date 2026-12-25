@@ -12,6 +12,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/modules/users"
+	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -59,30 +60,45 @@ func (s *Service) Register(ctx context.Context, email, name, password string) (u
 	return s.users.Create(ctx, users.CreateInput{Email: email, FullName: name, Password: &password})
 }
 
+// Use only the request provider so tracing stays optional. Never attach credentials.
+func authSpan(ctx context.Context, name string) (context.Context, trace.Span) {
+	return trace.SpanFromContext(ctx).TracerProvider().Tracer("auth").Start(ctx, name)
+}
+
 func (s *Service) Login(ctx context.Context, email, password, code string, device Device) (Tokens, error) {
 	if password == "" || len(password) > 72 {
 		return Tokens{}, ErrUnauthorized
 	}
-	a, err := s.repo.Account(ctx, strings.ToLower(strings.TrimSpace(email)))
-	if errors.Is(err, ErrUnauthorized) {
-		// Keep the cost of a missing-account attempt similar to an incorrect password.
-		_, _ = bcrypt.GenerateFromPassword([]byte(password), passwordCost)
-		return Tokens{}, ErrUnauthorized
-	}
-	if err != nil {
+	lookup, span := authSpan(ctx, "auth.lookup_account")
+	a, err := s.repo.Account(lookup, strings.ToLower(strings.TrimSpace(email)))
+	span.End()
+	if err != nil && !errors.Is(err, ErrUnauthorized) {
 		return Tokens{}, err
 	}
-	if bcrypt.CompareHashAndPassword([]byte(a.Hash), []byte(password)) != nil {
+	_, span = authSpan(ctx, "auth.verify_password")
+	if err != nil {
+		// Keep missing-account attempts comparable to incorrect passwords.
+		_, _ = bcrypt.GenerateFromPassword([]byte(password), passwordCost)
+	} else {
+		err = bcrypt.CompareHashAndPassword([]byte(a.Hash), []byte(password))
+	}
+	span.End()
+	if err != nil {
 		return Tokens{}, ErrUnauthorized
 	}
 	return s.start(ctx, a, code, device)
 }
+
 func (s *Service) start(ctx context.Context, a Account, code string, device Device) (Tokens, error) {
+	session, span := authSpan(ctx, "auth.create_session")
 	raw := randomToken()
-	id, err := s.repo.Start(ctx, a, digest(raw), device, code)
+	id, err := s.repo.Start(session, a, digest(raw), device, code)
+	span.End()
 	if err != nil {
 		return Tokens{}, err
 	}
+	_, span = authSpan(ctx, "auth.generate_tokens")
+	defer span.End()
 	return s.tokens(id, raw)
 }
 

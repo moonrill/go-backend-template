@@ -227,6 +227,29 @@ set -o pipefail
 bash tests/benchmark/plans.sh | psql -X "$TEST_DATABASE_URL" > plans.txt
 ~~~
 
+### Login latency
+
+Use a disposable `TEST_DATABASE_URL`. The login scenario registers one account, warms up once and repeats `POST /api/auth/login` over loopback. It checks HTTP 200, tokens, the number of issued sessions and the active session cap. Only the test server raises the login limit. The `auth` scenario still measures `GET /api/auth/me`.
+
+~~~sh
+go test -v -count=3 ./tests/benchmark -run '^TestLoad$/^login$' -load=15s -clients=1
+go test ./tests/benchmark -run '^$' -bench '^BenchmarkSessionStart$' -benchmem -benchtime=500x
+bash tests/benchmark/plans.sh login | psql -X "$TEST_DATABASE_URL"
+~~~
+
+Read `ms` as P50/P95/P99. Compare runs at equal concurrency. More clients contend on the same account. The session benchmark excludes bcrypt and HTTP. The plan uses 100,000 synthetic accounts and the generated login query. Server execution time excludes the client round trip.
+
+With tracing enabled, inspect `auth.lookup_account`, `auth.verify_password`, `auth.create_session` and `auth.generate_tokens` in Tempo. The session span includes credential revalidation, the factor check and persistence. Avoid adding nested spans to the parent duration. Bcrypt stays at cost 11 for new hashes. PostgreSQL evicts excess sessions and inserts the new session in one statement after locking the user. The enrolled factor check still runs even when new enrollment is disabled.
+
+On Windows with PostgreSQL 17 on loopback, three alternating 500-operation runs per version gave median session creation times of 0.934 ms before and 0.755 ms after the change (122 to 70 allocations per operation). The following HTTP results are medians of three 15-second runs per version, one client, bcrypt cost 11, tracing off.
+
+| Login | Requests | P50 ms | P95 ms | P99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Before | 466 | 95.91 | 103.07 | 106.88 |
+| After | 456 | 96.03 | 108.26 | 112.91 |
+
+All requests succeeded. Session creation improved, while overall login latency did not. P99 reached 212.59 ms in one run after the change. Use longer runs on a quiet host before drawing conclusions about tail latency. The account lookup used both existing indexes, with 0.027 ms execution and 5.077 ms planning in one warm-cache plan.
+
 ### Local measurements
 
 Docker Desktop Linux amd64, Intel i7-10700, 16 logical CPUs, Go 1.26.12, PostgreSQL 17.4 in another container, pool max 16. The HTTP client and Gin server shared a process over loopback. Real middleware, HTTP metrics on, tracing off, logs discarded, no Redis or response cache. The fixture pool uses pgx directly without the application tracer. The rate limit was raised in tests only. Warm-up was one sequential readiness call per client. Response validation, JSON parsing and client allocations are included.
@@ -240,7 +263,7 @@ The 60-second noTotal run completed 730,364 valid requests with zero failures. A
 
 Base means commit `48be6ed` with the load harness added. Each base cell uses three one-second rounds. A failed search assertion initially expected 20 rows. The 19 matching fixtures were verified and that scenario rerun. Current means the Phase 5 working tree. The paired list, search and Swagger runs used three 1.5-second rounds at 1 and 32 clients, sharing a read-only dataset within a round. Other client counts used one 2-second ramp each. Soak used one minute. No invalid responses were included in the reported runs.
 
-Read uses one fixed ID. Auth measures `GET /api/auth/me` after registration and login. Other scenarios use development routes with auth off. Mixed performs four reads per update. Delete is soft deletion. Write counts are checked against PostgreSQL. Search uses `9999`, deep reads page 4501, cursor starts at the equivalent boundary, and swagger downloads doc.json.
+Read uses one fixed ID. Auth measures `GET /api/auth/me` after registration and login. Login measures the sign-in endpoint itself. Other scenarios use development routes with auth off. Mixed performs four reads per update. Delete is soft deletion. Write counts are checked against PostgreSQL. Search uses `9999`, deep reads page 4501, cursor starts at the equivalent boundary, and swagger downloads doc.json.
 
 Values are per-column medians. Range is min-max RPS. CPU is Go process CPU seconds per wall second. Heap and goroutines are end samples. GC counts collections during the round. Wait sums time across successful empty-pool acquisitions. Short rounds, shared host load, overlapping runs and small search samples make these directional. The base Swagger run exposed a concurrent rendering race. The updated handler caches an immutable document.
 

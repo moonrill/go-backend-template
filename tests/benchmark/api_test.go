@@ -3,6 +3,7 @@ package benchmark
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"flag"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moonrill/go-backend-template/internal/config"
+	"github.com/moonrill/go-backend-template/internal/modules/auth"
 	"github.com/moonrill/go-backend-template/internal/server"
 	"github.com/moonrill/go-backend-template/tests/fixtures"
 	"github.com/prometheus/client_golang/prometheus"
@@ -38,7 +40,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal("set TEST_DATABASE_URL and 1..512 clients")
 	}
 	var readPool *pgxpool.Pool
-	for _, name := range []string{"health", "read", "list20", "list100", "deep", "search", "create", "update", "delete", "auth", "mixed", "swagger", "noTotal", "cursor"} {
+	for _, name := range []string{"health", "read", "list20", "list100", "deep", "search", "create", "update", "delete", "auth", "login", "mixed", "swagger", "noTotal", "cursor"} {
 		parent := t
 		t.Run(name, func(t *testing.T) {
 			switch name {
@@ -73,7 +75,8 @@ func run(t *testing.T, name string, db *pgxpool.Pool) {
 	ctx := t.Context()
 	cfg := config.Config{Environment: "test", MetricsEnabled: true, Database: config.DatabaseConfig{Enabled: true, ConnectTimeout: 2 * time.Second}}
 	cfg.Security.RequestLimit = 1 << 30
-	if name == "auth" {
+	if name == "auth" || name == "login" {
+		cfg.Security.LoginLimit = 1 << 30
 		cfg.Security.Enabled = true
 		cfg.Security.Key = strings.Repeat("test", 12)
 	}
@@ -109,12 +112,13 @@ func run(t *testing.T, name string, db *pgxpool.Pool) {
 		}
 		return data, nil
 	}
-	if name == "auth" {
+	const credentials = `{"email":"load@example.test","password":"load-password-123"}`
+	if name == "auth" || name == "login" {
 		const account = `{"email":"load@example.test","password":"load-password-123","full_name":"Load Test"}`
 		if _, err := call("POST", "auth/register", account, 201, "load@example.test"); err != nil {
 			t.Fatal(err)
 		}
-		raw, err := call("POST", "auth/login", `{"email":"load@example.test","password":"load-password-123"}`, 200, "access_token")
+		raw, err := call("POST", "auth/login", credentials, 200, "access_token")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +130,9 @@ func run(t *testing.T, name string, db *pgxpool.Pool) {
 		if json.Unmarshal(raw, &session) != nil || session.Data.Access == "" {
 			t.Fatal("missing token")
 		}
-		token = session.Data.Access
+		if name == "auth" {
+			token = session.Data.Access
+		}
 	}
 	request := func(i int64) error {
 		method, path, body, status, want := "GET", "users/"+fixtures.FirstUserID, "", 200, "fixture-1@example.test"
@@ -139,6 +145,8 @@ func run(t *testing.T, name string, db *pgxpool.Pool) {
 			path, want = "health/live", `"status":"live"`
 		case "swagger":
 			path, want = "swagger/doc.json", `"swagger"`
+		case "login":
+			method, path, body, want = "POST", "auth/login", credentials, `"access_token"`
 		case "auth":
 			path, want = "auth/me", "load@example.test"
 		case "noTotal", "cursor", "list20", "list100", "deep", "search":
@@ -176,6 +184,9 @@ func run(t *testing.T, name string, db *pgxpool.Pool) {
 			}
 		}
 		raw, err := call(method, path, body, status, want)
+		if err == nil && scenario == "login" && !bytes.Contains(raw, []byte(`"refresh_token"`)) {
+			return fmt.Errorf("missing refresh token")
+		}
 		if err == nil && strings.HasPrefix(path, "users?") {
 			if (name == "cursor" || name == "noTotal") && bytes.Contains(raw, []byte("total_items")) {
 				return fmt.Errorf("unexpected totals")
@@ -253,6 +264,15 @@ func cpuSeconds() float64 {
 }
 
 func checkWrites(t *testing.T, db *pgxpool.Pool, name string, n int) {
+	if name == "login" {
+		var total, active int
+		err := db.QueryRow(t.Context(), "SELECT count(*),count(*) FILTER (WHERE revoked_at IS NULL) FROM auth_sessions").Scan(&total, &active)
+		// Include the warm-up login.
+		if err != nil || total != n+1 || active != min(n+1, config.AuthOptions{}.Defaults().Max) {
+			t.Fatalf("sessions total=%d active=%d measured=%d err=%v", total, active, n, err)
+		}
+		return
+	}
 	predicate := map[string]string{"create": "email LIKE 'load-%'", "update": "full_name='Updated User'", "mixed": "full_name='Updated User'", "delete": "deleted_at IS NOT NULL"}[name]
 	if predicate == "" {
 		return
@@ -263,5 +283,29 @@ func checkWrites(t *testing.T, db *pgxpool.Pool, name string, n int) {
 	var got int
 	if err := db.QueryRow(t.Context(), "SELECT count(*) FROM users WHERE "+predicate).Scan(&got); err != nil || got != n {
 		t.Fatalf("writes %d want %d: %v", got, n, err)
+	}
+}
+
+// BenchmarkSessionStart isolates session writes from bcrypt and HTTP.
+func BenchmarkSessionStart(b *testing.B) {
+	db := fixtures.Database(b)
+	ctx := b.Context()
+	if _, err := db.Exec(ctx, fixtures.InsertUsers, 1); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "INSERT INTO auth_credentials(user_id,password_hash) VALUES($1,'fixture')", fixtures.FirstUserID); err != nil {
+		b.Fatal(err)
+	}
+	repo := auth.NewRepository(db)
+	account, err := repo.Account(ctx, "fixture-1@example.test")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		var hash [32]byte
+		rand.Read(hash[:])
+		if _, err := repo.Start(ctx, account, hash[:], auth.Device{}, ""); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

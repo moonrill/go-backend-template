@@ -14,6 +14,9 @@ import (
 	"github.com/moonrill/go-backend-template/internal/modules/auth"
 	"github.com/moonrill/go-backend-template/internal/server"
 	"github.com/moonrill/go-backend-template/tests/fixtures"
+	sdk "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type inbox map[string]string
@@ -272,4 +275,52 @@ func TestAuthLifecycle(t *testing.T) {
 	h = newAPI()
 	call("GET", "users", "", "", 404)
 	call("POST", "auth/login", credentials, "", 404)
+}
+
+func TestLoginSpans(t *testing.T) {
+	db := fixtures.Database(t)
+	repo := auth.NewRepository(db)
+	svc := auth.NewService(repo, nil, strings.Repeat("k", 32), nil)
+	if _, err := db.Exec(t.Context(), fixtures.InsertUsers, 1); err != nil {
+		t.Fatal(err)
+	}
+	const pass = "fixture-login-password"
+	hash, err := auth.HashInitialPassword(pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cost, err := bcrypt.Cost([]byte(hash)); err != nil || cost != 11 {
+		t.Fatal("expected bcrypt cost 11")
+	}
+	if _, err = db.Exec(t.Context(), "INSERT INTO auth_credentials(user_id,password_hash) VALUES($1,$2)", fixtures.FirstUserID, hash); err != nil {
+		t.Fatal(err)
+	}
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdk.NewTracerProvider(sdk.WithSpanProcessor(recorder))
+	defer provider.Shutdown(t.Context())
+	ctx, root := provider.Tracer("test").Start(t.Context(), "POST /api/auth/login")
+	defer root.End()
+	_, err = svc.Login(ctx, "fixture-1@example.test", pass, "", auth.Device{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]sdk.ReadOnlySpan{}
+	for _, s := range recorder.Ended() {
+		if len(s.Attributes()) != 0 || len(s.Events()) != 0 {
+			t.Fatal("login spans must not contain account data")
+		}
+		got[s.Name()] = s
+		t.Log(s.Name(), s.EndTime().Sub(s.StartTime()))
+	}
+	for _, name := range []string{"lookup_account", "verify_password", "create_session", "generate_tokens", "validate_credentials", "check_factor", "persist_session"} {
+		span := got["auth."+name]
+		parent := root.SpanContext()
+		switch name {
+		case "validate_credentials", "check_factor", "persist_session":
+			parent = got["auth.create_session"].SpanContext()
+		}
+		if span == nil || span.Parent().SpanID() != parent.SpanID() {
+			t.Fatalf("missing or misplaced span %s", name)
+		}
+	}
 }

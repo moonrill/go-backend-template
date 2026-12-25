@@ -106,12 +106,7 @@ func (p *Postgres) save(ctx context.Context, tx pgx.Tx, uid, key string, before,
 			pipe.SetArgs(ctx, lookup(r.Hash), uid, redis.SetArgs{TTL: max(time.Millisecond, time.Until(r.Expires))})
 			continue
 		}
-		var err error
-		if !exists {
-			_, err = tx.Exec(ctx, `INSERT INTO auth_sessions(id,user_id,refresh_hash,expires_at,ip_address,user_agent,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$7)`, r.ID, uid, r.Hash, r.Expires, r.IP, r.Agent, r.Created)
-		} else {
-			_, err = tx.Exec(ctx, `UPDATE auth_sessions SET refresh_hash=$2, expires_at=$3,updated_at=$4 WHERE id=$1`, r.ID, r.Hash, r.Expires, r.Updated)
-		}
+		_, err := tx.Exec(ctx, `UPDATE auth_sessions SET refresh_hash=$2, expires_at=$3,updated_at=$4 WHERE id=$1`, r.ID, r.Hash, r.Expires, r.Updated)
 		if err != nil {
 			return err
 		}
@@ -142,45 +137,81 @@ func (p *Postgres) save(ctx context.Context, tx pgx.Tx, uid, key string, before,
 	return nil
 }
 
-func (p *Postgres) mutate(ctx context.Context, uid string, fn func(pgx.Tx, []stored) ([]stored, error)) error {
+// Take the lock in a separate statement so subsequent queries see the previous writer's commit.
+func (p *Postgres) withLockedUser(ctx context.Context, uid string, fn func(pgx.Tx, string) error) error {
 	return pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
 		var version int64
 		if e := tx.QueryRow(ctx, "SELECT auth_version FROM users WHERE id=$1 AND is_active AND deleted_at IS NULL FOR UPDATE", uid).Scan(&version); e != nil {
 			return missing(e)
 		}
-		key := sessionKey(uid, version)
+		return fn(tx, sessionKey(uid, version))
+	})
+}
+
+func (p *Postgres) mutate(ctx context.Context, uid string, fn func([]stored) ([]stored, error)) error {
+	return p.withLockedUser(ctx, uid, func(tx pgx.Tx, key string) error {
 		rows, e := p.load(ctx, tx, uid, key)
 		if e != nil {
 			return e
 		}
-		after, e := fn(tx, slices.Clone(rows))
+		after, e := fn(slices.Clone(rows))
 		if e != nil {
 			return e
 		}
 		return p.save(ctx, tx, uid, key, rows, after)
 	})
 }
+
 func (p *Postgres) Start(ctx context.Context, a Account, hash []byte, d Device, code string) (id Identity, err error) {
-	err = p.mutate(ctx, a.ID, func(tx pgx.Tx, rows []stored) ([]stored, error) {
+	err = p.withLockedUser(ctx, a.ID, func(tx pgx.Tx, key string) error {
+		// Recheck after locking in case credentials changed during bcrypt.
+		check, span := authSpan(ctx, "auth.validate_credentials")
 		var valid bool
-		e := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM auth_credentials WHERE user_id=$1 AND password_hash=$2 AND $3::text='')
+		e := tx.QueryRow(check, `SELECT EXISTS(SELECT 1 FROM auth_credentials WHERE user_id=$1 AND password_hash=$2 AND $3::text='')
  OR EXISTS(SELECT 1 FROM auth_accounts WHERE user_id=$1 AND provider=$3 AND subject=$4)`, a.ID, a.Hash, a.Provider, a.Subject).Scan(&valid)
+		span.End()
 		if e != nil {
-			return nil, e
+			return e
 		}
 		if !valid {
-			return nil, ErrUnauthorized
+			return ErrUnauthorized
 		}
-		if e = p.checkFactor(ctx, tx, a.ID, code, false); e != nil {
-			return nil, e
+
+		factor, span := authSpan(ctx, "auth.check_factor")
+		e = p.checkFactor(factor, tx, a.ID, code, false)
+		span.End()
+		if e != nil {
+			return e
 		}
+
+		persist, span := authSpan(ctx, "auth.persist_session")
+		defer span.End()
 		now := time.Now().UTC()
 		id = Identity{ID: a.ID, Session: uuid.NewString(), Expires: now.Add(p.opt.Refresh)}
-		rows = append(rows, stored{Session{ID: id.Session, Device: d, Created: now, Updated: now, Expires: id.Expires}, hash})
-		return rows[max(0, len(rows)-p.opt.Max):], nil
+		if p.cache != nil {
+			rows, e := p.load(persist, tx, a.ID, key)
+			if e != nil {
+				return e
+			}
+			after := append(rows, stored{Session{ID: id.Session, Device: d, Created: now, Updated: now, Expires: id.Expires}, hash})
+			return p.save(persist, tx, a.ID, key, rows, after[max(0, len(after)-p.opt.Max):])
+		}
+		// The user lock serializes writers. Keep the newest Max-1 existing sessions.
+		_, e = tx.Exec(persist, `WITH evicted AS (
+ UPDATE auth_sessions SET revoked_at=now(), updated_at=now()
+ WHERE id IN (
+   SELECT id FROM auth_sessions
+   WHERE user_id=$2 AND revoked_at IS NULL AND expires_at>now()
+   ORDER BY created_at DESC,id DESC OFFSET $8
+ )
+ )
+ INSERT INTO auth_sessions(id,user_id,refresh_hash,expires_at,ip_address,user_agent,created_at,updated_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$7)`, id.Session, a.ID, hash, id.Expires, d.IP, d.Agent, now, p.opt.Max-1)
+		return e
 	})
 	return
 }
+
 func (p *Postgres) Rotate(ctx context.Context, old, next []byte) (id Identity, err error) {
 	var uid string
 	if p.cache == nil {
@@ -197,7 +228,7 @@ func (p *Postgres) Rotate(ctx context.Context, old, next []byte) (id Identity, e
 			return id, ErrStore
 		}
 	}
-	err = p.mutate(ctx, uid, func(_ pgx.Tx, rows []stored) ([]stored, error) {
+	err = p.mutate(ctx, uid, func(rows []stored) ([]stored, error) {
 		for i, r := range rows {
 			if bytes.Equal(r.Hash, old) && r.Expires.After(time.Now()) {
 				r.Hash = next
@@ -246,7 +277,7 @@ func (p *Postgres) Revoke(ctx context.Context, id Identity, all bool) error {
 }
 func (p *Postgres) Sessions(ctx context.Context, id Identity, op, target string) ([]Session, error) {
 	result := []Session{}
-	err := p.mutate(ctx, id.ID, func(_ pgx.Tx, rows []stored) ([]stored, error) {
+	err := p.mutate(ctx, id.ID, func(rows []stored) ([]stored, error) {
 		if !slices.ContainsFunc(rows, func(r stored) bool { return r.ID == id.Session }) {
 			return nil, ErrUnauthorized
 		}

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 query() {
-  sed -n "/^const $1 = /,/^\x60$/{ /^const /d; /^\x60$/d; p; }" internal/platform/postgres/sqlc/users.sql.go
+  sed -n "/^const $1 = /,/^\x60$/{ /^const /d; /^\x60$/d; p; }" internal/platform/postgres/sqlc/${2:-users}.sql.go
   echo ';'
 }
 cat <<'SQL'
@@ -11,11 +11,24 @@ cat <<'SQL'
 BEGIN;
 CREATE SCHEMA perf_probe;
 SET LOCAL search_path = perf_probe, public;
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
 SQL
 cat migrations/000001_create_users.up.sql
 sed 's/\$1::integer/100000/g' tests/fixtures/users.sql
+if [[ "${1:-}" == login ]]; then
+  cat migrations/000002_create_auth.up.sql
+  cat <<'SQL'
+INSERT INTO auth_credentials(user_id,password_hash) SELECT id,'fixture' FROM users;
+ANALYZE users;
+ANALYZE auth_credentials;
+PREPARE login_probe AS
+SQL
+  query loginAccount auth
+  echo "EXPLAIN (ANALYZE, BUFFERS) EXECUTE login_probe('fixture-50000@example.test');"
+  echo 'ROLLBACK;'
+  exit 0
+fi
 cat <<'SQL'
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 UPDATE users SET role='admin' WHERE email='fixture-1@example.test';
 ANALYZE users;
 SET LOCAL plan_cache_mode = force_custom_plan;
