@@ -1,9 +1,12 @@
-.PHONY: run fmt test vet build check sqlc migrate-up migrate-down swagger
+.PHONY: run worker fmt test vet build check sqlc migrate-up migrate-down swagger
 
 SQLC_IMAGE ?= sqlc/sqlc:1.28.0
 
 run:
 	go run ./cmd/api
+
+worker:
+	go run ./cmd/worker
 
 fmt:
 	gofmt -w .

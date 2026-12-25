@@ -21,6 +21,10 @@ func NewServiceWithCredentials(repo Repository, hash func(string) (string, error
 }
 
 func (s *Service) Create(ctx context.Context, req CreateInput) (User, error) {
+	return s.create(ctx, req, nil)
+}
+
+func (s *Service) create(ctx context.Context, req CreateInput, key *creationKey) (User, error) {
 	if err := req.NormalizeAndValidate(); err != nil {
 		return User{}, err
 	}
@@ -41,12 +45,20 @@ func (s *Service) Create(ctx context.Context, req CreateInput) (User, error) {
 		isActive = *req.IsActive
 	}
 
-	return s.repo.Create(ctx, User{
+	user := User{
 		Email:    req.Email,
 		FullName: req.FullName,
 		Role:     req.Role,
 		IsActive: isActive,
-	}, hash)
+	}
+	if key != nil {
+		repo, ok := s.repo.(creationStore)
+		if !ok {
+			return User{}, ErrInvalidInput
+		}
+		return repo.createOnce(ctx, user, hash, *key)
+	}
+	return s.repo.Create(ctx, user, hash)
 }
 
 func (s *Service) GetByID(ctx context.Context, id string) (User, error) {

@@ -1,9 +1,12 @@
 package users
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
@@ -22,28 +25,64 @@ func NewRepository(db *pgxpool.Pool) *PostgresRepository {
 }
 
 func (r *PostgresRepository) Create(ctx context.Context, arg User, hash string) (User, error) {
-	params := sqlc.CreateUserParams{Email: arg.Email, FullName: arg.FullName, Role: arg.Role, IsActive: arg.IsActive}
-	var u sqlc.User
-	var err error
 	if hash == "" {
-		u, err = r.queries.CreateUser(ctx, params)
-	} else {
-		err = postgres.WithQueries(ctx, r.pool, func(ctx context.Context, q *sqlc.Queries) error {
-			created, err := q.CreateUser(ctx, params)
+		return insertUser(ctx, r.queries, arg, hash)
+	}
+	var user User
+	err := postgres.WithQueries(ctx, r.pool, func(ctx context.Context, q *sqlc.Queries) error {
+		var err error
+		user, err = insertUser(ctx, q, arg, hash)
+		return err
+	})
+	return user, err
+}
+
+func insertUser(ctx context.Context, q *sqlc.Queries, arg User, hash string) (User, error) {
+	u, err := q.CreateUser(ctx, sqlc.CreateUserParams{Email: arg.Email, FullName: arg.FullName, Role: arg.Role, IsActive: arg.IsActive})
+	if postgres.IsUniqueViolation(err) {
+		return User{}, ErrEmailConflict
+	}
+	if err != nil {
+		return User{}, err
+	}
+	if hash != "" {
+		err = q.CreateUserCredential(ctx, sqlc.CreateUserCredentialParams{UserID: u.ID, PasswordHash: hash})
+	}
+	return fromRow(u), err
+}
+
+func (r *PostgresRepository) createOnce(ctx context.Context, user User, hash string, k creationKey) (User, error) {
+	var out User
+	err := postgres.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		// A conflicting INSERT waits for the first creation to commit or roll back.
+		const reserve = `INSERT INTO request_keys(actor_id,operation,key_hash,fingerprint)
+ VALUES($1,'users.create',$2,$3)
+ ON CONFLICT (actor_id,operation,key_hash) DO UPDATE SET
+ fingerprint=excluded.fingerprint, result=NULL, expires_at=excluded.expires_at
+ WHERE request_keys.expires_at<=now()`
+		tag, err := tx.Exec(ctx, reserve, k.actor, k.hash[:], k.fingerprint)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			var stored, raw []byte
+			err = tx.QueryRow(ctx, `SELECT fingerprint,result FROM request_keys WHERE actor_id=$1 AND operation='users.create' AND key_hash=$2`, k.actor, k.hash[:]).Scan(&stored, &raw)
 			if err != nil {
 				return err
 			}
-			u = created
-			return q.CreateUserCredential(ctx, sqlc.CreateUserCredentialParams{UserID: u.ID, PasswordHash: hash})
-		})
-	}
-	if err != nil {
-		if postgres.IsUniqueViolation(err) {
-			return User{}, fmt.Errorf("%w: %w", ErrEmailConflict, err)
+			if !bytes.Equal(stored, k.fingerprint) {
+				return ErrKeyConflict
+			}
+			return json.Unmarshal(raw, &out)
 		}
-		return User{}, fmt.Errorf("users query: %w", err)
-	}
-	return fromRow(u), nil
+		out, err = insertUser(ctx, sqlc.New(tx), user, hash)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE request_keys SET result=$3 WHERE actor_id=$1 AND operation='users.create' AND key_hash=$2`, k.actor, k.hash[:], out)
+		return err
+	})
+	return out, err
 }
 
 func (r *PostgresRepository) GetByID(ctx context.Context, id string) (User, error) {

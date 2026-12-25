@@ -1,7 +1,10 @@
 package users
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -15,6 +18,8 @@ import (
 type Handler struct {
 	service *Service
 	logger  *slog.Logger
+	actor   func(*gin.Context) string
+	secret  []byte
 }
 
 func NewHandler(service *Service, logger *slog.Logger) *Handler {
@@ -22,6 +27,11 @@ func NewHandler(service *Service, logger *slog.Logger) *Handler {
 		service: service,
 		logger:  logger,
 	}
+}
+
+func (h *Handler) EnableIdempotency(actor func(*gin.Context) string, secret string) {
+	h.actor = actor
+	h.secret = []byte(secret)
 }
 
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
@@ -131,10 +141,11 @@ func (h *Handler) GetByID(c *gin.Context) {
 // @Failure 429 {object} httpx.ErrorResponse "Rate limited"
 // @Accept json
 // @Produce json
+// @Param Idempotency-Key header string false "Optional admin create key, scoped to the actor for 24 hours when enabled"
 // @Param user body CreateUserRequest true "User creation payload"
 // @Success 201 {object} UserSuccessResponse "User created successfully"
 // @Failure 400 {object} httpx.ErrorResponse "Validation failure or invalid JSON"
-// @Failure 409 {object} httpx.ErrorResponse "Email address already exists"
+// @Failure 409 {object} httpx.ErrorResponse "Email already exists or idempotency key conflicts"
 // @Failure 413 {object} httpx.ErrorResponse "Request body exceeds maximum allowed size"
 // @Failure 500 {object} httpx.ErrorResponse "Internal server error"
 // @Param X-CSRF header string false "Cookie mode only. Send 1 from an allowed Origin."
@@ -145,11 +156,28 @@ func (h *Handler) Create(c *gin.Context) {
 		return
 	}
 
-	user, err := h.service.Create(c.Request.Context(), CreateInput(req))
+	var key *creationKey
+	if values := c.Request.Header.Values("Idempotency-Key"); len(values) > 0 {
+		if h.actor == nil || len(values) != 1 || len(values[0]) < 1 || len(values[0]) > 128 || strings.IndexFunc(values[0], func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+			httpx.JSONError(c, 400, "VALIDATION_ERROR", "Idempotency key invalid or feature disabled")
+			return
+		}
+		body, err := json.Marshal(req)
+		if err != nil {
+			h.writeError(c, err)
+			return
+		}
+		mac := hmac.New(sha256.New, h.secret)
+		mac.Write([]byte("users.create\x00" + h.actor(c) + "\x00" + values[0] + "\x00"))
+		mac.Write(body)
+		key = &creationKey{actor: h.actor(c), hash: sha256.Sum256([]byte(values[0])), fingerprint: mac.Sum(nil)}
+	}
+	user, err := h.service.create(c.Request.Context(), CreateInput(req), key)
 	if err != nil {
 		h.writeError(c, err)
 		return
 	}
+	c.Set("audit.target", user.ID)
 	httpx.JSONSuccess(c, http.StatusCreated, NewUserResponse(user))
 }
 
@@ -180,6 +208,9 @@ func (h *Handler) Update(c *gin.Context) {
 		return
 	}
 
+	if req.Role != nil {
+		c.Set("audit.role", true)
+	}
 	user, err := h.service.Update(c.Request.Context(), c.Param("id"), UpdateInput(req))
 	if err != nil {
 		h.writeError(c, err)
@@ -220,6 +251,8 @@ func (h *Handler) writeError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrUserNotFound):
 		httpx.JSONError(c, http.StatusNotFound, "NOT_FOUND", "User not found")
+	case errors.Is(err, ErrKeyConflict):
+		httpx.JSONError(c, 409, "IDEMPOTENCY_CONFLICT", "Key already used with different input")
 	case errors.Is(err, ErrEmailConflict):
 		httpx.JSONError(c, http.StatusConflict, "CONFLICT", "A user with this email already exists")
 	default:

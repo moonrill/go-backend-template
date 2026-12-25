@@ -114,7 +114,7 @@ func generate(o options) error {
 	if o.Query {
 		fmt.Println("Run make sqlc before building.")
 	}
-	fmt.Printf("Register GET /api/%s behind a.Require in internal/server/wiring.go. Choose access rules before exposing it. See docs/creating-module.md.\n", o.Name)
+	fmt.Printf("Register GET /api/%s behind a.Require in internal/server/wiring.go. Choose access rules before exposing it. See docs/development.md#creating-a-module.\n", o.Name)
 	return nil
 }
 

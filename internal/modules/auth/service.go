@@ -171,11 +171,15 @@ func (s *Service) RequestAction(ctx context.Context, email, purpose string) erro
 	}
 	email = strings.ToLower(strings.TrimSpace(email))
 	raw := randomToken()
-	ok, err := s.repo.Issue(ctx, email, purpose, digest(raw))
+	var job []byte
+	if queue, ok := s.mail.(interface{ Seal(string) []byte }); ok {
+		job = queue.Seal(raw)
+	}
+	ok, err := s.repo.Issue(ctx, email, purpose, digest(raw), job)
 	if err != nil {
 		return err
 	}
-	if ok {
+	if ok && job == nil {
 		// Delivery errors must not reveal whether the recipient exists.
 		_ = s.mail.Send(ctx, email, purpose, raw)
 	}

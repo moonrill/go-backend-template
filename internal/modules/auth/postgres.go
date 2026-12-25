@@ -5,6 +5,7 @@ import (
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres/sqlc"
@@ -70,9 +71,23 @@ func (p *Postgres) Change(ctx context.Context, a Account, hash string) error {
 	})
 }
 
-func (p *Postgres) Issue(ctx context.Context, email, purpose string, digest []byte) (bool, error) {
-	n, err := p.q.IssueAction(ctx, sqlc.IssueActionParams{Email: email, Purpose: purpose, TokenHash: digest})
-	return n == 1, err
+func (p *Postgres) Issue(ctx context.Context, email, purpose string, digest, job []byte) (bool, error) {
+	params := sqlc.IssueActionParams{Email: email, Purpose: purpose, TokenHash: digest}
+	if job == nil {
+		n, err := p.q.IssueAction(ctx, params)
+		return n == 1, err
+	}
+	var issued bool
+	err := postgres.WithTx(ctx, p.pool, func(tx pgx.Tx) error {
+		n, err := sqlc.New(tx).IssueAction(ctx, params)
+		if err != nil || n == 0 {
+			return err
+		}
+		issued = true
+		_, err = tx.Exec(ctx, "INSERT INTO email_jobs(token_hash,ciphertext,expires_at) SELECT token_hash,$2,expires_at FROM auth_actions WHERE token_hash=$1", digest, job)
+		return err
+	})
+	return issued, err
 }
 
 func (p *Postgres) Consume(ctx context.Context, purpose string, digest []byte, hash string) error {

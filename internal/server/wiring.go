@@ -10,6 +10,7 @@ import (
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/middleware"
 	"github.com/moonrill/go-backend-template/internal/modules/auth"
+	"github.com/moonrill/go-backend-template/internal/modules/files"
 	"github.com/moonrill/go-backend-template/internal/modules/users"
 	"github.com/moonrill/go-backend-template/internal/platform/observability"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
@@ -21,6 +22,7 @@ import (
 type Dependencies struct {
 	DB     *pgxpool.Pool
 	Mailer auth.Mailer
+	Files  *files.Service
 	Redis  *redis.Client
 	MinIO  *minio.Client
 }
@@ -34,6 +36,15 @@ func New(cfg config.Config, logger *slog.Logger, deps ...Dependencies) (*http.Se
 
 	if err := cfg.ValidateSecurity(); err != nil {
 		return nil, err
+	}
+	if err := cfg.ValidateFeatures(); err != nil {
+		return nil, err
+	}
+	if cfg.Features.Files && dep.Files == nil {
+		return nil, errors.New("files requires storage")
+	}
+	if cfg.Features.Email && dep.Mailer == nil {
+		return nil, errors.New("email requires mailer")
 	}
 	if cfg.Security.Enabled && dep.DB == nil {
 		return nil, errors.New("auth requires PostgreSQL pool")
@@ -86,8 +97,18 @@ func New(cfg config.Config, logger *slog.Logger, deps ...Dependencies) (*http.Se
 				store.UseRedis(dep.Redis.RDB())
 			}
 			a := auth.NewHandler(auth.ConfiguredService(store, svc, cfg.Security.Key, dep.Mailer, cfg.Security.Auth), cfg.Security.Cookies)
+			if cfg.Features.Audit {
+				api.Use(middleware.Audit(dep.DB, auth.CurrentUserID, logger))
+			}
 			a.RegisterRoutes(api)
-			users.NewHandler(svc, logger).RegisterRoutes(api.Group("", a.Require, auth.Admin))
+			if cfg.Features.Files {
+				files.NewHandler(dep.Files).RegisterRoutes(api.Group("", a.Require))
+			}
+			admin := users.NewHandler(svc, logger)
+			if cfg.Features.Idempotency {
+				admin.EnableIdempotency(auth.CurrentUserID, cfg.Security.Key)
+			}
+			admin.RegisterRoutes(api.Group("", a.Require, auth.Admin))
 		} else if !cfg.Restricted() {
 			users.NewHandler(users.NewService(repo), logger).RegisterRoutes(api)
 		}

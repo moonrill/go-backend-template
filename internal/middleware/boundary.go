@@ -26,7 +26,7 @@ func Boundary(s config.SecurityConfig) gin.HandlerFunc {
 				if s.Cookies {
 					c.Header("Access-Control-Allow-Credentials", "true")
 				}
-				c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF, X-Request-ID")
+				c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF, X-Request-ID, Idempotency-Key")
 				c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 			}
 		}

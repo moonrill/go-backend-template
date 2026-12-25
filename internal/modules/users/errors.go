@@ -6,6 +6,7 @@ type FieldError struct{ Field, Message string }
 
 var (
 	ErrUserNotFound  = errors.New("user not found")
+	ErrKeyConflict   = errors.New("idempotency conflict")
 	ErrEmailConflict = errors.New("user with this email already exists")
 	ErrInvalidInput  = errors.New("invalid user input")
 )

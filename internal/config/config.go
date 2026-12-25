@@ -26,6 +26,7 @@ func LoadCLI() (Config, error) {
 }
 
 type Config struct {
+	Features         Features
 	Security         SecurityConfig
 	Name             string
 	Environment      string
@@ -283,6 +284,9 @@ func Load() (Config, error) {
 	}
 
 	if err := cfg.loadSecurity(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.loadFeatures(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

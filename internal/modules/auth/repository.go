@@ -19,6 +19,6 @@ type Repository interface {
 	Flow(context.Context, []byte, bool) error
 	External(context.Context, ExternalUser, Identity) (Account, error)
 	Change(context.Context, Account, string) error
-	Issue(context.Context, string, string, []byte) (bool, error)
+	Issue(context.Context, string, string, []byte, []byte) (bool, error)
 	Consume(context.Context, string, []byte, string) error
 }

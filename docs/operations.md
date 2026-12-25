@@ -1,6 +1,205 @@
-# Pagination and local benchmarks
+# Operations and performance
 
-## Choosing a list request
+[README](../README.md) · [Deployment](#deployment) · [Observability](#observability) · [Pagination and local benchmarks](#pagination-and-local-benchmarks)
+
+## Deployment
+
+The Dockerfile uses a multi-stage build and a minimal `scratch` runtime. Confirm CA certificates and any required runtime assets before adding outbound TLS calls. Pin the builder image to a reviewed patch release before production use.
+
+Compose is intended for local development. Production secrets should be injected by the deployment environment rather than committed to files.
+
+The container runs as UID/GID 65532 and should be deployed with restricted network access, resource limits, and a private metrics endpoint.
+
+The image runs the API. For queued email, build `go build -o worker ./cmd/worker` for the target platform and run it separately with the [worker configuration](features.md#queue).
+
+## Observability
+
+### Architecture Overview
+
+```
+                      +-------------------+
+                      |   HTTP Request    |
+                      +---------+---------+
+                                |
+                                v
+               +---------------------------------+
+               |        Gin HTTP Server          |
+               |  (otelgin + Prometheus + slog)  |
+               +---+------------+------------+---+
+                   |            |            |
+       Trace Context (W3C)      |         Metrics
+       (trace_id, span_id)      |      (/api/metrics)
+                   |            |            |
+                   v            v            v
+          +------------+   +---------+  +------------+
+          | PostgreSQL |   |  Redis  |  |   MinIO    |
+          | (otelpgx)  |   |(redisotel)|(otelhttp)  |
+          +------------+   +---------+  +------------+
+                   |            |            |
+                   +------------+------------+
+                                |
+                    OTLP (gRPC / HTTP Protobuf)
+                                |
+                                v
+                   +-------------------------+
+                   |      Grafana Alloy      |
+                   +------------+------------+
+                                |
+             +------------------+------------------+
+             | Traces                              | Logs (Docker)
+             v                                     v
+     +---------------+                     +---------------+
+     | Grafana Tempo |                     | Grafana Loki  |
+     +-------+-------+                     +-------+-------+
+             |                                     |
+             +------------------+------------------+
+                                |
+                                v
+                    +-----------------------+
+                    |    Grafana Dashboards |
+                    |      (Port 3000)      |
+                    +-----------------------+
+```
+
+---
+
+### Distributed Tracing (OpenTelemetry)
+
+Distributed tracing is managed by the `internal/otel` package and Gin middleware (`otelgin`).
+
+#### Key Capabilities
+- **W3C Standard Propagation**: Supports standard `traceparent`, `tracestate`, and `baggage` headers across distributed boundaries.
+- **Protocol Flexibility**: Supports both `grpc` (port 4317) and `http/protobuf` (port 4318) OTLP protocols.
+- **Configurable Samplers**:
+  - `parentbased_traceidratio` (default, recommended)
+  - `parentbased_always_on`
+  - `parentbased_always_off`
+  - `always_on`
+  - `always_off`
+  - `traceidratio`
+- **Graceful Degradation**: If the OTLP collector is unreachable or fails to initialize, the application logs a warning and falls back to a no-op tracer provider without crashing or interrupting traffic.
+- **Automatic Client Instrumentation**:
+  - **PostgreSQL**: Queries, transactions, and connection pools instrumented via `github.com/exaring/otelpgx`.
+  - **Redis**: Commands and pipelining instrumented via `github.com/redis/go-redis/extra/redisotel/v9`.
+  - **MinIO / S3**: HTTP transport instrumented via `go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp`.
+
+#### Configuration Variables
+| Variable | Description | Default |
+| --- | --- | --- |
+| `TRACING_ENABLED` | Toggles distributed tracing (`true` / `false`) | `false` |
+| `OTEL_SDK_DISABLED` | OpenTelemetry standard flag (`true` disables SDK) | `true` |
+| `OTEL_SERVICE_NAME` | Service identifier reported in traces | `go-backend-template` |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | Exporter transport: `grpc` or `http/protobuf` | `grpc` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector base endpoint URL | `http://alloy:4318` |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Direct trace exporter endpoint override | *empty* |
+| `OTEL_TRACES_SAMPLER` | Head sampling strategy | `parentbased_traceidratio` |
+| `OTEL_TRACES_SAMPLER_ARG` | Sampling ratio between `0.0` and `1.0` | `1.0` |
+| `OTEL_RESOURCE_ATTRIBUTES` | Comma-separated resource attributes (`k=v`) | `deployment.environment=local` |
+
+---
+
+### Structured Logging & Trace Correlation
+
+Request logs use standard library `log/slog` in JSON format.
+
+#### Trace-Log Correlation
+When tracing is active, the access logging middleware automatically extracts the active trace and span IDs and injects them into both the structured log record and the response headers:
+
+```json
+{
+  "time": "2026-11-03T12:00:00.000Z",
+  "level": "INFO",
+  "msg": "http request",
+  "request_id": "req_8a2d1f7e-1234-4567-89ab-cdef01234567",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "span_id": "00f067aa0ba902b7",
+  "method": "GET",
+  "path": "/api/health/live",
+  "status": 200,
+  "latency_ms": 1,
+  "client_ip": "127.0.0.1"
+}
+```
+
+Response header `X-Trace-ID` is returned to clients for end-to-end request tracing.
+
+---
+
+### Prometheus Metrics
+
+When `METRICS_ENABLED=true`, Prometheus metrics are exposed at `GET /api/metrics`.
+
+#### Core HTTP RED Metrics
+| Metric | Type | Labels | Description |
+| --- | --- | --- | --- |
+| `http_requests_total` | Counter | `method`, `route`, `status` | Total HTTP requests handled |
+| `http_request_duration_seconds` | Histogram | `method`, `route`, `status` | Request latency in seconds |
+
+> **Cardinality & DoS Protection**: To prevent memory exhaustion attacks, metric labels are strictly bounded. The `route` label uses matched Gin route templates (e.g. `/api/users/:id`), falling back to `UNMATCHED` for unrouted paths. HTTP methods are normalized against a bounded allowlist (`GET`, `POST`, `PUT`, `DELETE`, etc.), with unrecognized methods collapsed to `UNKNOWN`.
+
+In addition, standard Go runtime metrics (`go_goroutines`, `go_memstats_heap_alloc_bytes`) and process metrics (`process_cpu_seconds_total`, `process_resident_memory_bytes`) are automatically exported.
+
+---
+
+### Pre-configured Observability Stack (Docker Compose)
+
+The repository provides a complete local observability stack in `compose.yaml` under the `monitoring` profile:
+
+| Service | Container Port | Host Port | Purpose |
+| --- | --- | --- | --- |
+| **Prometheus** | `9090` | `9090` | Metrics scraping and storage |
+| **Grafana** | `3000` | `127.0.0.1:3000` | Dashboards and visualization (Admin login required) |
+| **Loki** | `3100` | `3100` | Log aggregation and indexing |
+| **Tempo** | `3200`, `4317`, `4318` | `3200` | Distributed tracing storage |
+| **Grafana Alloy** | `12345`, `4317`, `4318` | `12345`, `14317`, `14318` | Telemetry collector / log forwarder |
+| **k6** | *N/A* | *N/A* | Automated load test runner |
+
+#### Starting the Observability Stack
+
+```bash
+# Ensure GRAFANA_ADMIN_PASSWORD is configured in .env before starting
+# Start only monitoring services. Run the API and k6 separately.
+docker compose --profile monitoring up -d prometheus grafana tempo loki alloy
+```
+
+#### Accessing the Grafana Dashboard
+1. Open `http://localhost:3000` in your browser (bound to `127.0.0.1`).
+2. Sign in with username `admin` (or `GRAFANA_ADMIN_USER`) and the password configured via `GRAFANA_ADMIN_PASSWORD` in `.env`. Anonymous access is disabled by default.
+3. The **API Observability Dashboard** (`config/grafana/dashboard.json`) is automatically provisioned and includes:
+   - Request Rate (RPS)
+   - Latency Percentiles (P50, P95, P99)
+   - Average Request Latency
+   - Error Rate (%)
+   - HTTP Status Code Distribution
+   - Go Goroutines and Heap Memory
+   - Process CPU Usage and Resident Memory
+   - Embedded Loki Live Logs viewer with trace ID correlation
+
+#### Running Load Tests with k6
+To generate synthetic traffic and test latency percentiles:
+
+```bash
+docker compose --profile monitoring run --rm k6
+```
+Or directly from the host:
+```bash
+k6 run config/k6/loadtest.js
+```
+
+### PostgreSQL and local profiling
+
+With metrics enabled, the Grafana dashboard shows aggregate successful pool wait seconds per second, queries taking over 250 ms and HTTP errors grouped by route template and status. Pool wait is cumulative across clients and may exceed one second per second. The query histogram includes row consumption. It has no SQL, argument or user labels. Use request logs and trace IDs to investigate a spike.
+
+For development or test, run `go run ./cmd/api -pprof`. This opens a separate IPv4 loopback listener. Use the literal host `127.0.0.1:6060`. Heap, goroutine and CPU profiles can contain sensitive runtime details. Avoid forwarding the port or sharing raw profiles. Stop the process to close it.
+
+~~~sh
+go tool pprof http://127.0.0.1:6060/debug/pprof/heap
+go tool pprof 'http://127.0.0.1:6060/debug/pprof/profile?seconds=10'
+~~~
+
+## Pagination and local benchmarks
+
+### Choosing a list request
 
 | GET /api/users | Response metadata |
 | --- | --- |
@@ -10,9 +209,9 @@
 
 Pass the returned value as `cursor` for the next request. Stop when `next_cursor` is absent. Cursor mode uses created_at descending and ID ascending, fetches one extra row, and skips COUNT. Combining it with page, explicit totals, nondefault ordering or filters returns 400. The cursor represents a position, grants no access and does not require the previous row to exist. Newer rows may appear on a fresh traversal. The list reflects live data.
 
-## Reproduce
+### Reproduce
 
-Use a disposable [test database](testing.md) with schema creation privileges. The harness creates random schemas and inserts 100,000 users with deterministic IDs and timestamps. It drops each write schema after the scenario. No external API is targeted. Run from the repository root.
+Use a disposable [test database](development.md#testing) with schema creation privileges. The harness creates random schemas and inserts 100,000 users with deterministic IDs and timestamps. It drops each write schema after the scenario. No external API is targeted. Run from the repository root.
 
 ~~~sh
 go test -v -count=3 -timeout=30m ./tests/benchmark -run '^TestLoad$' -load=1s -clients=1
@@ -28,7 +227,7 @@ set -o pipefail
 bash tests/benchmark/plans.sh | psql -X "$TEST_DATABASE_URL" > plans.txt
 ~~~
 
-## Local measurements
+### Local measurements
 
 Docker Desktop Linux amd64, Intel i7-10700, 16 logical CPUs, Go 1.26.12, PostgreSQL 17.4 in another container, pool max 16. The HTTP client and Gin server shared a process over loopback. Real middleware, HTTP metrics on, tracing off, logs discarded, no Redis or response cache. The fixture pool uses pgx directly without the application tracer. The rate limit was raised in tests only. Warm-up was one sequential readiness call per client. Response validation, JSON parsing and client allocations are included.
 
@@ -93,7 +292,7 @@ Values are per-column medians. Range is min-max RPS. CPU is Go process CPU secon
 
 </details>
 
-## SQL costs
+### SQL costs
 
 Single custom plans from `EXPLAIN (ANALYZE, BUFFERS)`. One seeded row was changed to admin. Entries show execution time in ms and shared buffer hits. The empty list query is measured independently although the default API short-circuits after an empty count.
 
@@ -158,6 +357,6 @@ PREPARE
 
 </details>
 
-## Regression policy
+### Regression policy
 
 For a local review, investigate a repeated drop of over 20% in median throughput or a rise of over 25% in median p95 for the same list mode and client count. Across the 32-client paired list runs the widest RPS range was about 14% of the minimum. Compare at least three interleaved rounds with matching telemetry and data. Rerun noisy samples, verify every response and treat incorrect results as failures. Do not enforce thresholds on other routes or automate a CI gate from these local samples. Dedicated saturation testing and PR automation remain deferred.

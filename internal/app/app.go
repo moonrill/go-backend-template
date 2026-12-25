@@ -12,7 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/moonrill/go-backend-template/internal/config"
 	"github.com/moonrill/go-backend-template/internal/modules/auth"
+	"github.com/moonrill/go-backend-template/internal/modules/files"
 	"github.com/moonrill/go-backend-template/internal/otel"
+	"github.com/moonrill/go-backend-template/internal/platform/mailer"
 	"github.com/moonrill/go-backend-template/internal/platform/observability"
 	"github.com/moonrill/go-backend-template/internal/platform/postgres"
 	"github.com/moonrill/go-backend-template/internal/platform/redis"
@@ -72,7 +74,7 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			}
 			cancel()
 			if err != nil || !rolesReady {
-				return errors.New("users or auth schema unavailable, check the migration baseline in docs/database.md before startup")
+				return errors.New("users or auth schema unavailable, check the migration baseline in docs/development.md#database before startup")
 			}
 		}
 		deps.DB = dbPool
@@ -111,6 +113,31 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		logger.Info("minio client initialized", "endpoint", cfg.MinIO.Endpoint, "bucket", cfg.MinIO.Bucket, "use_ssl", cfg.MinIO.UseSSL)
 	}
 
+	f := cfg.Features
+	if err := cfg.ValidateFeatures(); err != nil {
+		return err
+	}
+	for table, enabled := range map[string]bool{"files": f.Files, "audit_events": f.Audit, "request_keys": f.Idempotency, "email_jobs": f.Queue} {
+		if enabled {
+			check, cancel := context.WithTimeout(ctx, cfg.Database.ConnectTimeout)
+			var ok bool
+			err := deps.DB.QueryRow(check, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&ok)
+			cancel()
+			if err != nil || !ok {
+				return fmt.Errorf("%s unavailable, check migration 000003", table)
+			}
+		}
+	}
+	if f.Files {
+		deps.Files = files.NewService(files.NewRepository(deps.DB), deps.MinIO)
+	}
+	if f.Email {
+		sender, err := mailer.New(f)
+		if err != nil {
+			return err
+		}
+		deps.Mailer = sender
+	}
 	srv, err := server.New(cfg, logger, deps)
 	if err != nil {
 		return fmt.Errorf("server initialization failed: %w", err)
@@ -119,6 +146,9 @@ func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if cfg.Security.Enabled && cfg.Security.Auth.Cleanup {
 		stop := auth.StartCleanup(ctx, deps.DB, cfg.Security.Auth, logger)
 		defer stop()
+	}
+	if f.Files || f.Audit || f.Idempotency {
+		defer startMaintenance(ctx, f, deps, logger)()
 	}
 	errCh := make(chan error, 1)
 	go func() {

@@ -25,8 +25,8 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 |---|---|
 | [Modul users](internal/modules/users) dengan handler, service, repository, DTO, dan tes | Pisahkan tipe sqlc dan HTTP dari service |
 | [Respons JSON](internal/shared/httpx/response.go), request ID, batas payload users, validasi JSON ketat | Gunakan pemetaan error yang konsisten di semua modul |
-| [PostgreSQL](docs/database.md), Redis, MinIO, dan [profil Compose](compose.yaml) opsional | Dokumentasikan kombinasi layanan dan uji startup per profil |
-| Health checks, Prometheus, OpenTelemetry, dan [monitoring](docs/observability.md) | Tambahkan metrik yang membantu diagnosis beban aplikasi |
+| [PostgreSQL](docs/development.md#database), Redis, MinIO, dan [profil Compose](compose.yaml) opsional | Dokumentasikan kombinasi layanan dan uji startup per profil |
+| Health checks, Prometheus, OpenTelemetry, dan [monitoring](docs/operations.md#observability) | Tambahkan metrik yang membantu diagnosis beban aplikasi |
 | [Makefile](Makefile), unit test, integration test berbasis environment, [k6](config/k6/loadtest.js) untuk health dan metrics | Jalankan otomatis di CI dan perluas ke endpoint bisnis |
 
 <a id="fase-1"></a>
@@ -34,7 +34,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 
 **Hasil:** developer dapat menguji aturan pengguna tanpa menjalankan server Gin atau PostgreSQL. Perubahan internal tetap kompatibel dengan klien yang menggunakan `/api/users`.
 
-**Bukti verifikasi:** [tes kontrak](internal/modules/users/handler_test.go), [tes service](internal/modules/users/service_test.go), [integrasi transaksi](internal/platform/postgres/integration_test.go), dan [benchmark pembacaan](docs/testing.md#postgresql-read-benchmark). Pada pengukuran fase 1, median perubahan waktu per operasi dari enam pasangan sampel sebesar −1,24% belum menunjukkan perbedaan yang konsisten. Pagination dan validasi masih lokal karena baru digunakan oleh users. Query SQL tidak berubah sehingga regenerasi sqlc tidak diperlukan. Helper transaksi diuji dengan operasi atomik di database uji. CRUD sederhana tetap memakai pool secara langsung.
+**Bukti verifikasi:** [tes kontrak](internal/modules/users/handler_test.go), [tes service](internal/modules/users/service_test.go), [integrasi transaksi](internal/platform/postgres/integration_test.go), dan [benchmark pembacaan](docs/development.md#postgresql-read-benchmark). Pada pengukuran fase 1, median perubahan waktu per operasi dari enam pasangan sampel sebesar −1,24% belum menunjukkan perbedaan yang konsisten. Pagination dan validasi masih lokal karena baru digunakan oleh users. Query SQL tidak berubah sehingga regenerasi sqlc tidak diperlukan. Helper transaksi diuji dengan operasi atomik di database uji. CRUD sederhana tetap memakai pool secara langsung.
 
 ### 1.1 Kunci perilaku sebelum refactor
 
@@ -56,7 +56,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 - [x] Rancang helper transaksi pgx yang meneruskan context dan menyediakan query sqlc terikat transaksi. Gunakan pada operasi yang membutuhkan beberapa perubahan atomik, misalnya rotasi sesi fase 2.
 - [x] Uji commit, kegagalan operasi kedua, kegagalan commit, pembatalan context, dan rollback. Pastikan koneksi kembali ke pool. Pertahankan pembacaan sederhana tanpa transaksi eksplisit tambahan.
 - [x] Pisahkan perakitan dependency dari konfigurasi router di [server.go](internal/server/server.go). Tetapkan kepemilikan resource antara `cmd/api`, bootstrap aplikasi, dan server agar shutdown hanya menutup setiap resource sekali.
-- [x] Perbarui [panduan arsitektur](docs/architecture.md) dengan contoh alur request dan penempatan file untuk satu modul baru.
+- [x] Perbarui [panduan arsitektur](docs/development.md#architecture) dengan contoh alur request dan penempatan file untuk satu modul baru.
 
 **Kriteria selesai:** tes kontrak lulus tanpa perubahan respons yang tidak direncanakan. Service users bisa diuji dengan repository palsu tanpa tipe `sqlc` atau `httpx`. API tetap bisa berjalan tanpa database dan hanya mendaftarkan route users jika database tersedia.
 
@@ -65,7 +65,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 
 **Hasil:** identitas pengguna, akses per resource, dan pencabutan sesi memiliki aturan eksplisit. Modul auth tetap opsional untuk proyek yang tidak menyimpan akun.
 
-**Bukti verifikasi:** [panduan autentikasi dan matriks akses](docs/authentication.md), [tes integrasi PostgreSQL](internal/modules/auth/integration_test.go), [tes log dan trace](internal/modules/auth/handler_test.go), serta [tes pembatasan HTTP](internal/middleware/boundary_test.go). Pengiriman email menggunakan adapter palsu saat pengujian. Pengiriman nyata memerlukan implementasi Mailer dari proyek pengguna.
+**Bukti verifikasi:** [panduan autentikasi dan matriks akses](docs/features.md#authentication-and-authorization), [tes integrasi PostgreSQL](internal/modules/auth/integration_test.go), [tes log dan trace](internal/modules/auth/handler_test.go), serta [tes pembatasan HTTP](internal/middleware/boundary_test.go). Pengiriman email menggunakan adapter palsu saat pengujian. Pengiriman nyata dapat diaktifkan melalui adapter email opsional fase 6.
 
 ### 2.1 Tetapkan kebijakan sebelum menambah endpoint
 
@@ -88,7 +88,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 - [x] Terapkan pemeriksaan identitas di middleware dan izin kepemilikan di service. Uji pengguna A yang mencoba membaca, mengubah, atau menghapus akun B.
 - [x] Tambahkan pembatasan login dan request. Dokumentasikan batas per instance, opsi Redis untuk beberapa replika, perilaku saat Redis gagal, dan respons 429.
 - [x] Tinjau CORS, trusted proxies, batas body, timeout query, akses Swagger dan metrics. Bila menggunakan cookie, tentukan atribut cookie dan perlindungan CSRF untuk operasi yang mengubah data.
-- [x] Uji bahwa log, trace, dan pesan error tidak memuat password, token, atau cookie. Perbarui [panduan keamanan](docs/security.md), konfigurasi contoh, dan spesifikasi API.
+- [x] Uji bahwa log, trace, dan pesan error tidak memuat password, token, atau cookie. Perbarui [panduan keamanan](docs/features.md#security-baseline), konfigurasi contoh, dan spesifikasi API.
 
 **Kriteria selesai:** tes positif dan negatif mencakup setiap baris matriks akses. Pengguna biasa tidak bisa menaikkan hak sendiri. Sesi yang dicabut tidak bisa diperbarui. Konfigurasi production yang tidak aman terdeteksi sebelum melayani request terlindungi.
 
@@ -98,7 +98,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 
 - [x] P0 — Bersihkan sesi dan token kedaluwarsa secara bertahap, terapkan retensi sesi yang dicabut dan simpan waktu sesi.
 - [x] P1 — Batasi sesi aktif, tampilkan perangkat, cabut sesi tertentu atau perangkat lain, atur durasi, pindahkan verifikasi ke users dan ukur hasil pembersihan.
-- [x] P2 opsional — Sediakan Redis, sliding expiration, validasi hybrid, login dan penautan Google/GitHub, serta TOTP. Lihat [konfigurasi dan batasan](docs/authentication.md).
+- [x] P2 opsional — Sediakan Redis, sliding expiration, validasi hybrid, login dan penautan Google/GitHub, serta TOTP. Lihat [konfigurasi dan batasan](docs/features.md#authentication-and-authorization).
 
 <a id="fase-3"></a>
 ## Fase 3 — Pengalaman pengembang
@@ -123,13 +123,13 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 - [x] Pertahankan target Makefile saat ini. Tambahkan perintah untuk init, generator, seed, hot reload opsional, lint, integration test, dan benchmark. Sertakan padanan langsung tanpa Make untuk Windows.
 - [x] Dokumentasikan penggunaan satu `compose.yaml` untuk API minimal dan profil opsional `postgres`, `redis`, `minio` dan `monitoring`.
 - [x] Selaraskan flag aplikasi dengan profil Compose. Uji liveness, readiness, serta ketersediaan route untuk tiap kombinasi dan ketika satu layanan aktif gagal.
-- [x] Tambahkan panduan pembuatan modul, regenerasi sqlc dan Swagger, serta diagnosis kegagalan startup ke [panduan awal](docs/getting-started.md).
+- [x] Tambahkan panduan pembuatan modul, regenerasi sqlc dan Swagger, serta diagnosis kegagalan startup ke [panduan awal](docs/getting-started.md#getting-started).
 
 **Kriteria selesai:** dari salinan bersih, developer dapat mengganti nama proyek, menjalankan API minimal, membuat modul contoh, menjalankan migrasi di database uji, dan meluluskan tes tanpa mengubah file hasil generate secara manual.
 
 **Verifikasi Fase 3**
 
-- Salinan bersih Windows (sqlc) dan Linux (pgx) dengan path berspasi lulus init, pembuatan [modul projects](docs/creating-module.md), tes PostgreSQL, rollback, vet dan build. Modul contoh hanya dibuat di salinan uji. [Seed dan benchmark](docs/testing.md) memakai data deterministik.
+- Salinan bersih Windows (sqlc) dan Linux (pgx) dengan path berspasi lulus init, pembuatan [modul projects](docs/development.md#creating-a-module), tes PostgreSQL, rollback, vet dan build. Modul contoh hanya dibuat di salinan uji. [Seed dan benchmark](docs/development.md#testing) memakai data deterministik.
 - [Panduan Compose](docs/getting-started.md#local-compose-setups) memakai satu `compose.yaml`. Pilih layanan lewat profil, atur koneksi API di `.env` dan jalankan migrasi manual agar startup tidak mengubah schema. Pada pengujian sebelumnya, liveness tetap 200 dan readiness menjadi 503 saat satu dependency aktif dihentikan. MinIO memakai `MINIO_IMAGE` alternatif. Monitoring hanya diuji konfigurasinya.
 
 <a id="fase-4"></a>
@@ -155,7 +155,7 @@ Kotak bertanda centang menunjukkan pekerjaan yang telah diverifikasi secara loka
 
 - [ ] Tambahkan `govulncheck`, pemeriksaan dependency terjadwal, dan Dependabot. Catat cara menilai temuan dan alasan setiap pengecualian beserta tanggal tinjau ulang.
 - [ ] Batasi izin workflow sesuai job. Pisahkan validasi PR dari publikasi artefak. Tambahkan alur rilis berbasis tag hanya bila distribusi image memang diperlukan.
-- [ ] Perbarui [panduan kontribusi](CONTRIBUTING.md) dan [panduan pengujian](docs/testing.md) dengan perintah, prasyarat, dan contoh reproduksi kegagalan.
+- [ ] Perbarui [panduan kontribusi](CONTRIBUTING.md) dan [panduan pengujian](docs/development.md#testing) dengan perintah, prasyarat, dan contoh reproduksi kegagalan.
 
 **Kriteria selesai:** PR uji yang sengaja merusak format, query hasil generate, atau koneksi database uji gagal pada job yang sesuai. PR bersih lulus tanpa menggunakan kredensial atau data produksi.
 
@@ -190,7 +190,7 @@ Benchmark lokal sebelumnya pada `c0ef8b2` menggunakan adapter HTTP khusus, 100.0
 - [x] Simpan skrip, ringkasan hasil, dan cara reproduksi. Jalankan smoke test lokal terpisah dari stress test.
 - [ ] Otomatiskan smoke test pada PR jika stabil ketika CI fase 4 diaktifkan.
 
-**Verifikasi lokal** — [Hasil dan reproduksi](docs/benchmarking.md) mencakup 100.000 pengguna, perbandingan COUNT, OFFSET dan cursor, serta uji 60 detik. Pengujian memakai Docker lokal karena fase 4 ditunda. Indeks trigram tidak ditambahkan karena biaya tulis meningkat dan rencana pencarian bervariasi.
+**Verifikasi lokal** — [Hasil dan reproduksi](docs/operations.md#pagination-and-local-benchmarks) mencakup 100.000 pengguna, perbandingan COUNT, OFFSET dan cursor, serta uji 60 detik. Pengujian memakai Docker lokal karena fase 4 ditunda. Indeks trigram tidak ditambahkan karena biaya tulis meningkat dan rencana pencarian bervariasi.
 
 **Kriteria selesai:** tersedia baseline untuk jalur baca, tulis, dan autentikasi. Setiap perubahan query menyertakan perbandingan hasil, biaya, dan uji kompatibilitas. Bila tidak ada manfaat terukur, dokumentasikan keputusan mempertahankan implementasi awal.
 
@@ -209,17 +209,19 @@ Benchmark lokal sebelumnya pada `c0ef8b2` menggunakan adapter HTTP khusus, 100.0
 | Webhook | Sistem eksternal membutuhkan pemberitahuan | Pengiriman dapat diverifikasi, diulang, dan ditelusuri |
 | Broker atau gRPC | Ada konsumen kedua dengan kebutuhan transport nyata | Adapter berbeda menjalankan aturan bisnis yang sama |
 
+**Status P0 dan P1** — Selesai, nonaktif secara default. Lihat [panduan fitur](docs/features.md#optional-features), [tes API](internal/server/features_test.go) dan [tes email](internal/platform/mailer/mailer_test.go). Bagian 6.3 ditunda.
+
 ### 6.1 Pekerjaan asinkron dan email
 
-- [ ] Jika dibutuhkan, pisahkan `cmd/worker` dari `cmd/api`. Bandingkan opsi antrean berdasarkan kebutuhan durabilitas, urutan, dan infrastruktur yang sudah tersedia.
-- [ ] Tentukan batas retry, backoff, timeout, penanganan pekerjaan gagal permanen, dan shutdown. Uji worker berhenti di tengah pekerjaan serta pengiriman ulang pesan yang sama.
-- [ ] Hubungkan adapter email dengan modul auth. Pastikan pengiriman ulang tidak memperpanjang validitas token lama secara tidak sengaja dan isi sensitif tidak muncul di log.
+- [x] Jika dibutuhkan, pisahkan `cmd/worker` dari `cmd/api`. Bandingkan opsi antrean berdasarkan kebutuhan durabilitas, urutan, dan infrastruktur yang sudah tersedia.
+- [x] Tentukan batas retry, backoff, timeout, penanganan pekerjaan gagal permanen, dan shutdown. Uji worker berhenti di tengah pekerjaan serta pengiriman ulang pesan yang sama.
+- [x] Hubungkan adapter email dengan modul auth. Pastikan pengiriman ulang tidak memperpanjang validitas token lama secara tidak sengaja dan isi sensitif tidak muncul di log.
 
 ### 6.2 Penyimpanan dan konsistensi operasi
 
-- [ ] Gunakan [adapter MinIO yang ada](internal/platform/storage/minio) untuk modul files. Batasi tipe dan ukuran file, periksa kepemilikan, tetapkan masa berlaku URL, dan bersihkan objek tanpa metadata.
-- [ ] Untuk operasi sensitif, tentukan cakupan idempotency key per aktor dan operasi, masa simpan, serta respons untuk key sama dengan payload berbeda. Uji request paralel.
-- [ ] Tetapkan aturan akses dan retensi audit log. Catat perubahan role, pencabutan sesi, dan operasi admin tanpa menyalin seluruh payload.
+- [x] Gunakan [adapter MinIO yang ada](internal/platform/storage/minio) untuk modul files. Batasi tipe dan ukuran file, periksa kepemilikan, tetapkan masa berlaku URL, dan bersihkan objek tanpa metadata.
+- [x] Untuk operasi sensitif, tentukan cakupan idempotency key per aktor dan operasi, masa simpan, serta respons untuk key sama dengan payload berbeda. Uji request paralel.
+- [x] Tetapkan aturan akses dan retensi audit log. Catat perubahan role, pencabutan sesi, dan operasi admin tanpa menyalin seluruh payload.
 
 ### 6.3 Integrasi eksternal
 

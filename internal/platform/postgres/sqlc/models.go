@@ -6,7 +6,18 @@ package sqlc
 
 import (
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type AuditEvent struct {
+	ID         int64       `json:"id"`
+	OccurredAt time.Time   `json:"occurred_at"`
+	ActorID    pgtype.UUID `json:"actor_id"`
+	Action     string      `json:"action"`
+	TargetID   pgtype.UUID `json:"target_id"`
+	Status     int16       `json:"status"`
+}
 
 type AuthAccount struct {
 	UserID    string    `json:"user_id"`
@@ -51,6 +62,33 @@ type AuthSession struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 	IpAddress   string     `json:"ip_address"`
 	UserAgent   string     `json:"user_agent"`
+}
+
+type EmailJob struct {
+	TokenHash  []byte    `json:"token_hash"`
+	Ciphertext []byte    `json:"ciphertext"`
+	Attempts   int16     `json:"attempts"`
+	NextRun    time.Time `json:"next_run"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	Failed     bool      `json:"failed"`
+}
+
+type File struct {
+	ID        string    `json:"id"`
+	OwnerID   string    `json:"owner_id"`
+	MediaType string    `json:"media_type"`
+	SizeBytes int64     `json:"size_bytes"`
+	Ready     bool      `json:"ready"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type RequestKey struct {
+	ActorID     string    `json:"actor_id"`
+	Operation   string    `json:"operation"`
+	KeyHash     []byte    `json:"key_hash"`
+	Fingerprint []byte    `json:"fingerprint"`
+	Result      []byte    `json:"result"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 type User struct {

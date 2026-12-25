@@ -787,6 +787,97 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /api/files:
+    post:
+      summary: "Upload a private JPEG or PNG up to 5 MiB and 8 megapixels (optional)"
+      operationId: uploadFile
+      tags: [Files]
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Upload a private JPEG or PNG up to 5 MiB and 8 megapixels
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/files/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: "Get a signed download URL valid for five minutes (optional)"
+      operationId: getFile
+      tags: [Files]
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      responses:
+        "200":
+          description: Get a signed download URL valid for five minutes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DownloadResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    delete:
+      summary: "Delete an owned file (optional)"
+      operationId: deleteFile
+      tags: [Files]
+      security:
+        - bearerAuth: []
+        - accessCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "200":
+          description: Delete an owned file
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
   /api/users:
     get:
       summary: "[Admin] List users"
@@ -871,6 +962,10 @@ paths:
       summary: "[Admin] Create a user"
       parameters:
         - $ref: "#/components/parameters/CSRF"
+        - name: Idempotency-Key
+          in: header
+          description: Optional when enabled. Reuse only with the same payload for 24 hours per admin.
+          schema: { type: string, minLength: 1, maxLength: 128 }
       description: A single JSON object (64 KiB limit). Email is trimmed and lowercased, full_name is trimmed, and an omitted or blank role defaults to user. Admin only with authentication enabled. Optional password (12-72 bytes) enables immediate login for active accounts. Omit for reset-based enrollment.
       operationId: createUser
       tags: [Users]
@@ -1229,6 +1324,25 @@ components:
           example: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
           writeOnly: true
 
+    UploadResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            media_type: { type: string, enum: [image/png, image/jpeg] }
+            size_bytes: { type: integer, format: int64 }
+    DownloadResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: object
+          properties:
+            url: { type: string, format: uri }
+            expires_in: { type: integer, example: 300 }
     MessageResponse:
       type: object
       required: [success, data]
