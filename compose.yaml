@@ -81,11 +81,11 @@ services:
     profiles:
       - monitoring
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.retention.time=15d"
-      - "--web.enable-lifecycle"
+      - "--web.enable-remote-write-receiver"
     volumes:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
 
@@ -123,7 +123,7 @@ services:
     profiles:
       - monitoring
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - ./config/loki/loki-config.yml:/etc/loki/local-config.yaml:ro
       - loki_data:/tmp/loki
@@ -145,9 +145,9 @@ services:
       - ./config/tempo/tempo.yml:/etc/tempo.yaml:ro
       - tempo_data:/tmp/tempo
     ports:
-      - "3200:3200" # HTTP
-      - "4317:4317" # OTLP gRPC
-      - "4318:4318" # OTLP HTTP
+      - "127.0.0.1:3200:3200" # HTTP
+      - "127.0.0.1:4317:4317" # OTLP gRPC
+      - "127.0.0.1:4318:4318" # OTLP HTTP
 
   alloy:
     image: grafana/alloy:latest
@@ -156,9 +156,9 @@ services:
     profiles:
       - monitoring
     ports:
-      - "12345:12345"
-      - "14317:4317"   # OTLP gRPC forwarded to Alloy
-      - "14318:4318"   # OTLP HTTP forwarded to Alloy
+      - "127.0.0.1:12345:12345"
+      - "127.0.0.1:14317:4317"   # OTLP gRPC forwarded to Alloy
+      - "127.0.0.1:14318:4318"   # OTLP HTTP forwarded to Alloy
     volumes:
       - ./config/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock

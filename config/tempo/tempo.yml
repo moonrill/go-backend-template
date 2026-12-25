@@ -20,6 +20,8 @@ distributor:
       protocols:
         grpc:
           endpoint: "0.0.0.0:4317"
+        http:
+          endpoint: "0.0.0.0:4318"
 
 ingester:
   max_block_duration: 5m
@@ -35,20 +37,20 @@ metrics_generator:
       cluster: docker-compose
 
   storage:
-    path: /var/tempo/generator/wal
+    path: /tmp/tempo/generator/wal
     remote_write:
       - url: http://prometheus:9090/api/v1/write
         send_exemplars: true
   traces_storage:
-    path: /var/tempo/generator/traces
+    path: /tmp/tempo/generator/traces
 
 storage:
   trace:
     backend: local
     wal:
-      path: /var/tempo/wal
+      path: /tmp/tempo/wal
     local:
-      path: /var/tempo/blocks
+      path: /tmp/tempo/blocks
 
 overrides:
   defaults:
